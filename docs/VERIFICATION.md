@@ -111,3 +111,16 @@ minutes because it runs the full suite once per mutant. The extra probes
 described by reviewers were exploratory; they are not counted as repository
 test claims. Reproducible in-repo oracle claims are the fixed-seed tests in
 `tests/test_oracles.py`.
+
+## 6. CI matrix
+
+GitHub Actions workflow `tests.yml` runs the same test command on:
+
+| OS | Python |
+|---|---|
+| ubuntu-latest | 3.10, 3.12, 3.14 |
+| windows-latest | 3.10, 3.12, 3.14 |
+
+Run `50508388305` on code-bearing commit `4710245`: **all 6 jobs succeeded**.
+The later commit adding the README GIF and optional media generator changes
+no runtime code or tests.

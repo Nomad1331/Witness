@@ -101,8 +101,9 @@ for such patterns, not a crash. There is no wall-clock-dependent verdict.
 
 - Python 3.10 or newer is required by the language features used.
 - Developed and measured on Python 3.12.9 on Windows; the code uses only
-  platform-independent stdlib modules and should run on any Python 3.10+
-  platform. This broader claim has not been CI-verified on every platform.
+  platform-independent stdlib modules. GitHub Actions passed the documented
+  test command for Ubuntu and Windows × Python 3.10, 3.12 and 3.14 on the
+  first code-bearing run (commit `4710245`); other platforms are untested.
 - No network access, accounts, paid APIs, environment variables or secrets
   are used by Witness.
 
