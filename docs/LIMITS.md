@@ -35,8 +35,8 @@ A raw `-` in a class is only a range operator; use `\-` for a literal hyphen.
 | Budget | Default | CLI override |
 |---|---:|---|
 | pattern length | 4096 characters | not exposed (constant) |
-| group nesting | 128 | not exposed (constant) |
-| significant repeat-count digits | 6 | not exposed (constant) |
+| group nesting | 128 (hard parser safety ceiling) | not exposed (constant) |
+| significant repeat-count digits | 6 default; 18 hard ceiling | not exposed (constant) |
 | NFA states per pattern | 4096 | `--max-nfa-states` |
 | DFA subset states per pattern | 20000 | `--max-dfa-states` |
 | Product pairs explored | 20000 | `--max-product-states` |
@@ -53,6 +53,12 @@ even when the state counts alone would not.
 Raising a cap can be useful on a hard instance, but may cost time and memory.
 The result is always relative to the stated caps. A proof of equality is a
 statement about all words in the alphabet, not a bounded experiment.
+
+Custom `Limits` objects cannot raise two parser safety ceilings: group nesting
+stays capped at 128 (Python's finite call stack) and repeat counts at 18
+significant decimal digits (to avoid Python's integer-string conversion
+limit). Larger requested values are clamped; exceeding the effective ceiling
+returns `ResourceLimit`, never a raw `RecursionError` or `ValueError`.
 
 ## What `EQUIVALENT` means
 

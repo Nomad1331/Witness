@@ -2,6 +2,8 @@
 
 **Prove two regexes accept exactly the same byte strings, or get the shortest input that breaks them.**
 
+When a validation regex changes in code review, this tells you whether the accepted byte language changed — and gives the shortest input that proves it.
+
 ![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; a hard pair returns UNDECIDED.](docs/demo.gif)
 
 *22-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
@@ -195,16 +197,17 @@ Code map:
 | [`docs/SPEC.md`](docs/SPEC.md) | Normative contract |
 | [`tools/demo.py`](tools/demo.py) | Guided runnable tour with output checks |
 | [`tools/make_demo_gif.py`](tools/make_demo_gif.py) | Optional Pillow-based rendering of the real CLI output to the GIF above |
+| [`tools/check_claims.py`](tools/check_claims.py) | Fails if README, claims ledger and verification record disagree on headline metrics; includes a stale-number self-test |
 
 ## How we tried to break it
 
-Current suite: **67 tests**, run with one command:
+Current suite: **71 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-19 on Windows / Python 3.12.9: **67 tests, OK in 24.665s**.
+Measured on 2026-12-19 on Windows / Python 3.12.9: **71 tests, OK in 26.935s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -212,8 +215,9 @@ Measured on 2026-12-19 on Windows / Python 3.12.9: **67 tests, OK in 24.665s**.
 - **Fuzzing:** 3000 random noise patterns and 1500 mutations of valid patterns; only typed `PatternError`/`ResourceLimit` escapes are allowed, never a traceback/hang.
 - **Resource boundaries:** NFA/DFA/product/work/repeat/depth limits; budget override tests; zero/negative public API budgets; no cap exhaustion turns into `EQUIVALENT`.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **12** plausible mutations across parser, engine and CLI, and runs the full suite. A red result counts only with a completed `Ran 67 tests` and `FAILED (` summary. **Baseline PASS; 12/12 mutants killed** (full run about five minutes on the development machine).
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **14** plausible mutations across parser, engine and CLI, and runs the full suite. A red result counts only with a completed `Ran 71 tests` and `FAILED (` summary. **Baseline PASS; 14/14 mutants killed** (full run about five minutes on the development machine).
 - **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `013fc36`, 67 tests) passed all six jobs.
+- **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-test/9-mutant values and requires rejection. CI runs the check.
 
 Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 

@@ -108,6 +108,16 @@ class ResourceBudgetTests(unittest.TestCase):
         )
         self.assertEqual(result.status, "EQUIVALENT")
 
+    def test_witness_replay_work_is_charged(self):
+        # Hostile audit mutant: disabling the work charge inside the separate
+        # membership replay survived the old suite. Pin the replay boundary.
+        with self.assertRaises(ResourceLimit) as caught:
+            compare_patterns("a\\*", "a.", Limits(max_work_units=270))
+        self.assertEqual(caught.exception.resource, "work_units")
+        result = compare_patterns("a\\*", "a.", Limits(max_work_units=271))
+        self.assertEqual(result.status, "DIFFERENT")
+        self.assertEqual(result.witness, b"a\x00")
+
 
 if __name__ == "__main__":
     unittest.main()

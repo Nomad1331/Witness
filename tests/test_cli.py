@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
@@ -25,7 +27,7 @@ class CliContractTests(unittest.TestCase):
     def test_version_and_help(self):
         version = run_cli("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("witness 1.0.0", version.stdout)
+        self.assertIn("witness 1.0.1", version.stdout)
         help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("Exit status", help_result.stdout)
@@ -170,6 +172,28 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(text.returncode, 2)
         self.assertIn("positive integer", text.stderr.lower())
         self.assertIn("error", text.stderr.lower())
+
+    def test_internal_invariant_failure_maps_to_documented_exit_four(self):
+        from witness import automata, cli
+
+        original = automata._simulate
+        try:
+            automata._simulate = lambda nfa, data, work=None: True
+            stdout, stderr = StringIO(), StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = cli.main(["--json", "a", "b"])
+            self.assertEqual(code, 4)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(payload["status"], "INTERNAL_ERROR")
+            self.assertIn("did not distinguish", payload["message"])
+
+            stdout, stderr = StringIO(), StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = cli.main(["a", "b"])
+            self.assertEqual(code, 4)
+            self.assertIn("INTERNAL ERROR", stderr.getvalue())
+        finally:
+            automata._simulate = original
 
 
 if __name__ == "__main__":

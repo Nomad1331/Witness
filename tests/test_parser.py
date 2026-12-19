@@ -192,6 +192,20 @@ class ParserShapeTests(unittest.TestCase):
         self.assertEqual(parse("(" * 128 + "a" + ")" * 128), CharSet(1 << ord("a")))
         self.assertEqual(parse("a" * 4096), Concat(tuple(CharSet(1 << ord("a")) for _ in range(4096))))
 
+    def test_extreme_limits_overrides_still_raise_resource_limit(self):
+        # Hostile audit: custom Limits must not escape as RecursionError or
+        # Python's integer-string ValueError. Parser safety ceilings keep
+        # these inside the documented ResourceLimit contract.
+        with self.assertRaises(ResourceLimit) as caught:
+            parse("(" * 250 + "a" + ")" * 250, Limits(max_group_depth=250))
+        self.assertEqual(caught.exception.resource, "group_depth")
+        with self.assertRaises(ResourceLimit) as caught:
+            parse(
+                "a{" + "9" * 4301 + "}",
+                Limits(max_pattern_chars=5000, max_repeat_digits=5000),
+            )
+        self.assertEqual(caught.exception.resource, "repeat_count")
+
 
 def _error(test: unittest.TestCase, pattern: str) -> PatternError:
     with test.assertRaises(PatternError) as caught:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "regex-witness"
-version = "1.0.0"
+version = "1.0.1"
 description = "Prove two regexes equivalent, or get the shortest input that breaks them."
 readme = "README.md"
 requires-python = ">=3.10"

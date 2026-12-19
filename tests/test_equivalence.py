@@ -190,6 +190,24 @@ class EquivalenceVerdictTests(unittest.TestCase):
         finally:
             automata._simulate = original
 
+    def test_ff_byte_is_decision_relevant_in_dfa_search(self):
+        # Hostile audit mutant: dropping the 0xFF DFA edge survived the old
+        # suite. These pairs require the highest byte to change the verdict.
+        cases = (
+            ("[\\x00-\\xfe]", "[\\x00-\\xff]", b"\xff", "second"),
+            ("\\xfe|\\xff", "\\xfe", b"\xff", "first"),
+        )
+        for first, second, expected, side in cases:
+            with self.subTest(first=first, second=second):
+                result = compare_patterns(first, second)
+                self.assertEqual(result.status, "DIFFERENT")
+                self.assertEqual(result.witness, expected)
+                self.assertEqual(result.accepted_by, side)
+                self.assertNotEqual(
+                    python_fullmatch(first, result.witness),
+                    python_fullmatch(second, result.witness),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

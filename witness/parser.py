@@ -13,6 +13,8 @@ _PUNCTUATION = frozenset(string.punctuation)
 _SIMPLE_ESCAPES = {"n": 0x0A, "r": 0x0D, "t": 0x09, "f": 0x0C, "v": 0x0B}
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _ATOMS_END = frozenset("|)")
+_SAFE_MAX_GROUP_DEPTH = 128
+_SAFE_MAX_REPEAT_DIGITS = 18
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +72,11 @@ class Parser:
         self.length = len(text)
         self.pos = 0
         self.limits = limits
+        # Python has a finite call stack and an int-string conversion ceiling.
+        # Keep extreme custom Limits values from turning a documented
+        # ResourceLimit into an uncaught RecursionError or ValueError.
+        self.max_group_depth = min(limits.max_group_depth, _SAFE_MAX_GROUP_DEPTH)
+        self.max_repeat_digits = min(limits.max_repeat_digits, _SAFE_MAX_REPEAT_DIGITS)
 
     def parse(self) -> Node:
         node = self._parse_alternation(0)
@@ -177,9 +184,9 @@ class Parser:
             )
         raw = self.text[start : self.pos]
         significant = raw.lstrip("0") or "0"
-        if len(significant) > self.limits.max_repeat_digits:
+        if len(significant) > self.max_repeat_digits:
             raise ResourceLimit(
-                f"repeat count at column {start + 1} exceeds the {self.limits.max_repeat_digits}-digit budget",
+                f"repeat count at column {start + 1} exceeds the {self.max_repeat_digits}-digit budget",
                 resource="repeat_count",
             )
         return int(significant)
@@ -201,9 +208,9 @@ class Parser:
                         code="UNSUPPORTED",
                     )
             depth += 1
-            if depth > self.limits.max_group_depth:
+            if depth > self.max_group_depth:
                 raise ResourceLimit(
-                    f"group nesting exceeds the depth budget ({self.limits.max_group_depth})",
+                    f"group nesting exceeds the depth budget ({self.max_group_depth})",
                     resource="group_depth",
                 )
             node = self._parse_alternation(depth)

@@ -24,4 +24,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run the documented test command
         run: python -m unittest discover -s tests -t . -v
-
+      - name: Check that the metrics self-test rejects stale numbers
+        run: python tools/check_claims.py --self-test
+      - name: Check README, claims ledger and verification record agree
+        run: python tools/check_claims.py

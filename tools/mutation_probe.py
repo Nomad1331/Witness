@@ -104,6 +104,18 @@ MUTATIONS = (
         '    return 0 if result.status == "EQUIVALENT" else 1',
         "    return 0",
     ),
+    Mutation(
+        "highest_byte_dfa_transition_dropped",
+        "witness/automata.py",
+        "        for labels, targets in targets_by_labels.items():\n            remaining = labels",
+        "        for labels, targets in targets_by_labels.items():\n            remaining = labels & ~(1 << 255)",
+    ),
+    Mutation(
+        "witness_replay_work_uncharged",
+        "witness/automata.py",
+        "            if work is not None:\n                work.spend(1)",
+        "            if work is not None:\n                pass",
+    ),
 )
 
 
@@ -138,8 +150,19 @@ def _test_run_summary(output: str) -> tuple[int | None, bool, bool]:
     return count, saw_ok, saw_failed
 
 
+def _readme_test_count() -> int:
+    """Read the public headline count so baseline loss cannot silently pass."""
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    match = re.search(r"Current suite:\s*\*\*(\d+) tests\*\*", readme)
+    if not match:
+        raise ValueError("README.md has no parseable 'Current suite: **N tests**' headline")
+    return int(match.group(1))
+
+
 def main() -> int:
     started = time.perf_counter()
+    expected_count = _readme_test_count()
     with tempfile.TemporaryDirectory(prefix="witness-mutation-") as temp:
         baseline = Path(temp) / "baseline"
         _copy_clean(baseline)
@@ -149,7 +172,16 @@ def main() -> int:
             f"CONTROL baseline: {'PASS' if baseline_code == 0 else 'FAIL'} "
             f"({baseline_seconds:.2f}s, {baseline_count} tests)"
         )
-        if baseline_code != 0 or not baseline_ok or baseline_count is None:
+        if (
+            baseline_code != 0
+            or not baseline_ok
+            or baseline_count is None
+            or baseline_count != expected_count
+        ):
+            print(
+                f"CONTROL FAIL: baseline reported {baseline_count} tests; "
+                f"README headline says {expected_count}"
+            )
             print(baseline_output[-2000:])
             return 1
 

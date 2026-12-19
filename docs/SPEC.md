@@ -141,6 +141,13 @@ two membership-replay simulations of a candidate witness. A `Limits` value
 below 1 for a DFA, product or work budget is refused as that same resource
 result rather than accepted.
 
+Two parser safety ceilings remain fixed even if a custom `Limits` object asks
+for more: group nesting is capped at 128 (Python's finite call stack) and a
+repeat count is capped at 18 significant decimal digits (to avoid Python's
+integer-string conversion ceiling). Larger `Limits` values are clamped to
+these ceilings; exceeding them yields `ResourceLimit`, never a
+`RecursionError` or `ValueError`.
+
 `EQUIVALENT` is returned only after every reachable product pair has been
 explored and every one of its 256 byte transitions has been examined without
 a state or work budget exception. `DIFFERENT` is returned only after the

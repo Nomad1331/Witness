@@ -11,7 +11,7 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 67 tests in 24.665s
+Ran 71 tests in 26.935s
 OK
 ```
 
@@ -32,32 +32,34 @@ The suite contains:
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 67.
+machine-dependent; the completed test count at this record is 71.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (25.64s, 67 tests)
-01 dot_only_matches_NUL: KILLED (25.89s; FAILED (failures=463))
-02 required_repeat_copies_dropped: KILLED (22.74s; FAILED (failures=239))
-03 optional_repeat_copies_dropped: KILLED (21.27s; FAILED (failures=122))
-04 witness_path_not_reversed: KILLED (25.55s; FAILED (failures=2, errors=33))
-05 empty_string_difference_never_checked: KILLED (25.57s; FAILED (failures=51, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (25.63s; FAILED (failures=17))
-07 diff_acceptance_check_removed: KILLED (26.08s; FAILED (failures=150))
-08 newline_escape_decodes_to_vertical_tab: KILLED (25.69s; FAILED (failures=112))
-09 start_epsilon_closure_omitted: KILLED (17.94s; FAILED (failures=1292, errors=1))
-10 negated_class_ignores_negation: KILLED (26.00s; FAILED (failures=207))
-11 reversed_class_range_accepted: KILLED (25.87s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (25.82s; FAILED (failures=8))
-SUMMARY: 12/12 mutants killed; ALL GOOD; 319.9s
+CONTROL baseline: PASS (29.84s, 71 tests)
+01 dot_only_matches_NUL: KILLED (29.43s; FAILED (failures=464))
+02 required_repeat_copies_dropped: KILLED (25.70s; FAILED (failures=239))
+03 optional_repeat_copies_dropped: KILLED (23.66s; FAILED (failures=122))
+04 witness_path_not_reversed: KILLED (28.32s; FAILED (failures=2, errors=34))
+05 empty_string_difference_never_checked: KILLED (31.11s; FAILED (failures=51, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (32.34s; FAILED (failures=18))
+07 diff_acceptance_check_removed: KILLED (30.66s; FAILED (failures=154))
+08 newline_escape_decodes_to_vertical_tab: KILLED (31.05s; FAILED (failures=112))
+09 start_epsilon_closure_omitted: KILLED (20.07s; FAILED (failures=1294, errors=1))
+10 negated_class_ignores_negation: KILLED (32.28s; FAILED (failures=207))
+11 reversed_class_range_accepted: KILLED (31.84s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (32.48s; FAILED (failures=8))
+13 highest_byte_dfa_transition_dropped: KILLED (31.17s; FAILED (failures=2))
+14 witness_replay_work_uncharged: KILLED (32.04s; FAILED (failures=1))
+SUMMARY: 14/14 mutants killed; ALL GOOD; 442.4s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 67 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 71 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -100,6 +102,13 @@ changes are claimed here. Those changes were:
 - exit-code documentation, replay-overclaim wording, work-budget wording and
   README GIF command quoting corrected; a generated media file is embedded
   in the README.
+- final hostile audit fixes: 0xFF DFA-edge tests (a dropped-0xFF mutant had
+  survived), witness-replay work boundary 270/271 (disabling replay charges
+  had survived), exit-4 JSON/plain test, parser safety ceilings so extreme
+  custom `Limits` return `ResourceLimit` instead of `RecursionError` or
+  `ValueError`, mutation baseline pinned to the README count, two more
+  planted mutants, and a docs-metrics consistency checker with stale-number
+  self-test.
 
 ## 5. Reproduce
 
