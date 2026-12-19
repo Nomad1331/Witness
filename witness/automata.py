@@ -47,6 +47,18 @@ class Comparison:
     stats: Stats | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ScopedSearch:
+    """Result of searching for a distinguishing input inside a scope language."""
+
+    status: Literal["FOUND", "NONE", "UNDECIDED"]
+    witness: bytes | None = None
+    accepted_by: Literal["first", "second"] | None = None
+    product_states: int = 0
+    transitions_checked: int = 0
+    reason: str | None = None
+
+
 class _NFABuilder:
     def __init__(self, limits: Limits):
         self.limits = limits
@@ -433,3 +445,131 @@ def compare_patterns(
     first_nfa = compile_pattern(first_pattern, limits)
     second_nfa = compile_pattern(second_pattern, limits)
     return compare_compiled(first_nfa, second_nfa, limits)
+
+
+def _verify_scoped_witness(
+    first_nfa: NFA,
+    second_nfa: NFA,
+    scope_nfa: NFA,
+    first_dfa: _DFA,
+    second_dfa: _DFA,
+    scope_dfa: _DFA,
+    first_state: int,
+    second_state: int,
+    scope_state: int,
+    witness: bytes,
+    work: _WorkBudget,
+) -> str:
+    first_accepts = _simulate(first_nfa, witness, work)
+    second_accepts = _simulate(second_nfa, witness, work)
+    scope_accepts = _simulate(scope_nfa, witness, work)
+    if not scope_accepts:
+        raise InternalInvariantError("scope replay rejected the scoped witness")
+    if first_accepts == second_accepts:
+        raise InternalInvariantError("scoped witness replay did not distinguish the patterns")
+    if first_accepts != first_dfa.accepting[first_state]:
+        raise InternalInvariantError("scoped witness disagrees with the first deterministic state")
+    if second_accepts != second_dfa.accepting[second_state]:
+        raise InternalInvariantError("scoped witness disagrees with the second deterministic state")
+    if scope_accepts != scope_dfa.accepting[scope_state]:
+        raise InternalInvariantError("scoped witness disagrees with the scope deterministic state")
+    return "first" if first_accepts else "second"
+
+
+def find_scoped_witness(
+    first_nfa: NFA,
+    second_nfa: NFA,
+    scope_nfa: NFA,
+    limits: Limits = DEFAULT_LIMITS,
+) -> ScopedSearch:
+    """Find the shortest distinguishing input accepted by *scope_nfa*.
+
+    This is a BFS over triples of deterministic states. It reports NONE only
+    after exhausting the scoped product, and UNDECIDED if a budget is hit
+    before that. Scope membership is part of the witness replay.
+    """
+
+    if limits.max_product_states < 1:
+        return ScopedSearch("UNDECIDED", reason="product_states")
+    if limits.max_work_units < 1:
+        return ScopedSearch("UNDECIDED", reason="work_units")
+    try:
+        work = _WorkBudget(limits.max_work_units)
+        first_dfa = _DFA(first_nfa, limits.max_dfa_states, work)
+        second_dfa = _DFA(second_nfa, limits.max_dfa_states, work)
+        scope_dfa = _DFA(scope_nfa, limits.max_dfa_states, work)
+        if (
+            scope_dfa.accepting[0]
+            and first_dfa.accepting[0] != second_dfa.accepting[0]
+        ):
+            accepted_by = _verify_scoped_witness(
+                first_nfa, second_nfa, scope_nfa,
+                first_dfa, second_dfa, scope_dfa, 0, 0, 0, b"", work,
+            )
+            return ScopedSearch("FOUND", b"", accepted_by, product_states=1)
+
+        visited: dict[tuple[int, int, int], int] = {(0, 0, 0): 0}
+        first_queue = [0]
+        second_queue = [0]
+        scope_queue = [0]
+        parents = [-1]
+        via = [0]
+        transitions_checked = 0
+        index = 0
+        while index < len(first_queue):
+            first_state = first_queue[index]
+            second_state = second_queue[index]
+            scope_state = scope_queue[index]
+            first_row = first_dfa.ensure_transitions(first_state)
+            second_row = second_dfa.ensure_transitions(second_state)
+            scope_row = scope_dfa.ensure_transitions(scope_state)
+            for byte in range(256):
+                next_first = first_row[byte]
+                next_second = second_row[byte]
+                next_scope = scope_row[byte]
+                transitions_checked += 1
+                if (
+                    scope_dfa.accepting[next_scope]
+                    and first_dfa.accepting[next_first] != second_dfa.accepting[next_second]
+                ):
+                    path = bytearray((byte,))
+                    cursor = index
+                    while cursor != 0:
+                        path.append(via[cursor])
+                        cursor = parents[cursor]
+                    path.reverse()
+                    witness = bytes(path)
+                    accepted_by = _verify_scoped_witness(
+                        first_nfa, second_nfa, scope_nfa,
+                        first_dfa, second_dfa, scope_dfa,
+                        next_first, next_second, next_scope, witness, work,
+                    )
+                    return ScopedSearch(
+                        "FOUND",
+                        witness,
+                        accepted_by,
+                        product_states=len(first_queue),
+                        transitions_checked=transitions_checked,
+                    )
+                key = (next_first, next_second, next_scope)
+                if key in visited:
+                    continue
+                if len(first_queue) >= limits.max_product_states:
+                    raise ResourceLimit(
+                        f"scope product-state budget exceeded ({limits.max_product_states})",
+                        resource="product_states",
+                    )
+                visited[key] = len(first_queue)
+                first_queue.append(next_first)
+                second_queue.append(next_second)
+                scope_queue.append(next_scope)
+                parents.append(index)
+                via.append(byte)
+            index += 1
+        return ScopedSearch(
+            "NONE",
+            product_states=len(first_queue),
+            transitions_checked=transitions_checked,
+        )
+    except ResourceLimit as error:
+        return ScopedSearch("UNDECIDED", reason=error.resource)

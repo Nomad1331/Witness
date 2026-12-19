@@ -4,9 +4,11 @@
 
 When a validation regex changes in code review, this tells you whether the accepted byte language changed — and gives the shortest input that proves it.
 
-![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; a hard pair returns UNDECIDED.](docs/demo.gif)
+Use **`--printable`** when you want an input a person can actually type, or **`--within PATTERN`** to ask whether the difference reaches the inputs your program actually accepts. The global shortest proof witness is always reported too.
 
-*22-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
+![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; the printable scope finds b'a '; a hard pair returns UNDECIDED.](docs/demo.gif)
+
+*28-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
 
 Witness is a small, dependency-free Python command-line tool for checking whether a regular-expression refactor is safe. Give it two patterns. It returns one of:
 
@@ -70,6 +72,46 @@ python -m witness "(a|b)*a[ab]{15}" "(a|b)*a[ab]{16}"
 
 `--help` lists the fragment and options. `python tools/demo.py` runs a short guided set of cases.
 
+## Scope a witness to real inputs
+
+The default witness is shortest over all 256 bytes. That can be `b'a\x00'`: mathematically shortest, but awkward to paste into a real form. Two optional modes add a second, scope-aware answer while always keeping the global one.
+
+**`--printable`** restricts the extra witness to printable ASCII (`0x20`–`0x7E`):
+
+```bash
+python -m witness --printable "a\*" "a."
+```
+
+```text
+DIFFERENT
+Shortest witness: b'a\x00' (2 bytes)
+...
+Scope: printable ASCII 0x20-0x7E
+Scoped shortest witness: b'a ' (2 bytes)
+Scoped hex: 61 20
+Scoped accepted by: pattern 2 only
+Scope search: 5 product states, 801 byte transitions.
+```
+
+**`--within PATTERN`** accepts any supported regex as the scope language. This example is globally different only on a digit, while a lowercase-only field cannot see that difference:
+
+```bash
+python -m witness --within "[a-z]+" "[a-z]+" "[a-z]+|[0-9]"
+```
+
+```text
+DIFFERENT
+Shortest witness: b'0' (1 byte)
+Hex: 30
+Accepted by: pattern 2 only
+Explored: 2 product states, 49 byte transitions.
+Scope: within '[a-z]+'
+No distinguishing input exists inside this scope; the global difference is outside it.
+Scope search: exhausted 5 product states, 1,280 byte transitions.
+```
+
+That is more actionable than one global counterexample: it says whether the refactor difference can actually reach the inputs your program accepts. The scope search is another breadth-first search, now over triples of deterministic states `(pattern1, pattern2, scope)`. `FOUND` gives the shortest printable or in-scope witness; `NONE` means the scoped product was exhausted without a difference; `UNDECIDED` means a budget was hit first and no scope claim is made. JSON adds a `scope` object while the global `status`, `witness`, and `stats` stay unchanged.
+
 ## Why this exists
 
 A regex is code. A "harmless" refactor can widen a validator, reject a legitimate identifier, or accept a trailing separator. Ordinary example tests only sample the inputs someone thought of.
@@ -130,6 +172,8 @@ python -m witness PATTERN1 PATTERN2 [options]
 | Option | Meaning |
 |---|---|
 | `--json` | Emit one machine-readable JSON result on stdout |
+| `--printable` | Also find the shortest distinguishing witness made only of printable ASCII (`0x20`–`0x7E`) |
+| `--within PATTERN` | Also find the shortest distinguishing witness accepted by this scope pattern (same fragment) |
 | `--max-nfa-states N` | Override per-pattern NFA state budget (default 4096) |
 | `--max-dfa-states N` | Override per-pattern deterministic subset-state budget (default 20000) |
 | `--max-product-states N` | Override joint BFS product-state budget (default 20000) |
@@ -146,7 +190,7 @@ python -m witness PATTERN1 PATTERN2 [options]
 
 For `DIFFERENT`, plain output prints the Python-style escaped bytes (`b'...'`, with non-printable bytes as `\xHH`), the hex bytes, and which pattern accepts it. JSON `witness` fields are `repr`, `hex`, `length`, and `accepted_by` (`"first"` or `"second"`).
 
-Options may be placed before or after the patterns. Positional patterns that begin with `-` (for example `-a` or `-h`) are recognised as patterns. A pattern that is an option name or option assignment (`--json`, `--help`, `--version`, `--max-*`, or `--max-*=VALUE`) needs an explicit terminator, for example:
+Options may be placed before or after the patterns. Positional patterns that begin with `-` (for example `-a` or `-h`) are recognised as patterns. A pattern that is an option name or option assignment (`--json`, `--help`, `--version`, `--printable`, `--within`, `--within=PATTERN`, `--max-*`, or `--max-*=VALUE`) needs an explicit terminator, for example:
 
 ```bash
 python -m witness --json -- --json "\-\-json"
@@ -201,13 +245,13 @@ Code map:
 
 ## How we tried to break it
 
-Current suite: **71 tests**, run with one command:
+Current suite: **83 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-19 on Windows / Python 3.12.9: **71 tests, OK in 26.935s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **83 tests, OK in 33.806s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -215,7 +259,8 @@ Measured on 2026-12-19 on Windows / Python 3.12.9: **71 tests, OK in 26.935s**.
 - **Fuzzing:** 3000 random noise patterns and 1500 mutations of valid patterns; only typed `PatternError`/`ResourceLimit` escapes are allowed, never a traceback/hang.
 - **Resource boundaries:** NFA/DFA/product/work/repeat/depth limits; budget override tests; zero/negative public API budgets; no cap exhaustion turns into `EQUIVALENT`.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **14** plausible mutations across parser, engine and CLI, and runs the full suite. A red result counts only with a completed `Ran 71 tests` and `FAILED (` summary. **Baseline PASS; 14/14 mutants killed** (full run about five minutes on the development machine).
+- **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **15** plausible mutations across parser, engine, scope search and CLI, and runs the full suite. A red result counts only with a completed `Ran 83 tests` and `FAILED (` summary. **Baseline PASS; 15/15 mutants killed** (full run about six minutes on the development machine).
 - **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `5b3bd47`, 71 tests) passed all six jobs, including the metrics consistency check.
 - **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-test/9-mutant values and requires rejection. CI runs the check.
 
@@ -240,7 +285,7 @@ Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the 
 
 ## How AI tools were used
 
-Built with **DeepSeek Harness / DeepSeek-V4.1-Flash** as the coding agent. The main authoring session wrote the specification, implementation, tests and docs; the human user chose the Precision lane and the Witness project, owns the repository, and can explain the design. Fresh-context helper agents were used for lane/idea strategy feasibility and for adversarial review; they did not write the deliverable. AI was not used to invent measurements; substantive numeric claims are mapped in [`docs/CLAIMS.md`](docs/CLAIMS.md) to tests or recorded runs. Planning method was adapted from two public agent playbooks ([Bullseye](https://github.com/SaudSatopay/bullseye) and [LippInc/claude-operating-rules](https://github.com/LippInc/claude-operating-rules)); no code or templates from them are included in the product.
+AI tools were used, as the event rules allow. **DeepSeek Harness / DeepSeek-V4.1-Flash** served as the coding assistant; it drafted the specification, implementation, tests and documentation under the human owner's direction. Fresh-context AI helpers were used for research, adversarial review and claims checking. The human owner chose the lane and project, owns the repository and submission, and is responsible for understanding and explaining the code. No measurements or results were invented; substantive claims are mapped to tests and recorded runs in [`docs/CLAIMS.md`](docs/CLAIMS.md). Planning method drew on two public agent playbooks ([Bullseye](https://github.com/SaudSatopay/bullseye) and [LippInc/claude-operating-rules](https://github.com/LippInc/claude-operating-rules)); no code or templates from them are included in the product.
 
 ## License
 

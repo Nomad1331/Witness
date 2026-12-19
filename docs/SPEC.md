@@ -43,6 +43,9 @@ additional meaning.
 - A DIFFERENT witness is the shortest byte string on which the two languages
   disagree. Among all string witnesses of that minimum length, Witness returns
   the lexicographically smallest one in ascending unsigned byte order.
+- With `--printable` or `--within PATTERN`, the global verdict is unchanged
+  and a second, scope-restricted witness search is added. It does not change
+  what `EQUIVALENT` or `DIFFERENT` means globally.
 
 ## 3. Accepted grammar
 
@@ -191,6 +194,8 @@ Options:
 | Option | Meaning |
 |---|---|
 | `--json` | Emit one machine-readable JSON result to stdout |
+| `--printable` | Also search for the shortest distinguishing witness over printable ASCII 0x20-0x7E |
+| `--within PATTERN` | Also search for the shortest distinguishing witness accepted by this scope regex |
 | `--max-nfa-states N` | Override the per-pattern NFA state budget |
 | `--max-dfa-states N` | Override the per-pattern deterministic state budget |
 | `--max-product-states N` | Override the joint product-state budget |
@@ -221,7 +226,42 @@ explicit `--` terminator. `--json` is guaranteed for pattern/result paths; an
 argparse usage error (for example a non-positive budget value) still prints
 plain usage and exits 2.
 
-## 7. Out of scope
+## 7. Scoped witness mode
+
+`--printable` and `--within PATTERN` are mutually exclusive. Both are
+additional answers: the global `status`, `witness`, `accepted_by` and `stats`
+are exactly as without a scope. When the global result is `EQUIVALENT`, no
+scope search is needed (the scoped result is trivially the same equivalence).
+
+For `DIFFERENT`, Witness runs a breadth-first search over triples of
+deterministic states `(pattern1, pattern2, scope)`. A triple is a goal when
+the scope state is accepting and exactly one pattern state is accepting.
+Edges are bytes 0x00..0xFF in ascending order, so the first goal gives the
+shortest and lexicographically smallest witness accepted by the scope.
+`--printable` is the built-in scope pattern `[\x20-\x7e]*`.
+
+The scope pattern uses the same supported fragment and gets its own parser,
+NFA, DFA and resource checks. The triple-BFS uses `max_product_states` on
+triples and a fresh shared `max_work_units` budget for that search. A found
+scope witness is replayed with the separate NFA membership simulator for all
+three patterns; failure raises `InternalInvariantError`.
+
+Scope outcomes:
+
+- `FOUND`: a scoped witness is included in plain output and under JSON
+  `scope.witness` (repr, hex, length, accepted_by).
+- `NONE`: the reachable scoped product was exhausted without any difference.
+  No scope-accepted input distinguishes the patterns. This is not a global
+  equivalence claim when the global result is `DIFFERENT`.
+- `UNDECIDED`: a scope budget was hit before either result. No scope claim.
+
+Scope search outcomes do not change the process exit code, which reflects
+the global result (0 EQUIVALENT, 1 DIFFERENT, 3 global UNDECIDED). An invalid
+scope pattern exits 2 and errors name the `scope` side. An argparse usage
+error (for example combining `--printable` with `--within`) remains plain
+usage and exit 2.
+
+## 8. Out of scope
 
 - Perl/Python regex extensions: anchors, backreferences, lookaround,
   possessive/lazy quantifiers, flags, comments, shorthands, Unicode classes.
@@ -231,7 +271,7 @@ plain usage and exits 2.
 - Performance racing. Witness is a proof tool; its caps trade completeness on
   pathological patterns for a deterministic, honest answer.
 
-## 8. Change control
+## 9. Change control
 
 This file is the source of truth for the product contract. A behaviour change
 updates this specification and the tests that pin it.

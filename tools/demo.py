@@ -39,6 +39,19 @@ CASES = (
         ["DIFFERENT", "Shortest witness: b'a\\x00'", "Accepted by: pattern 2 only"],
     ),
     (
+        "The same difference gets a human-runnable printable witness too",
+        ["--printable", "a\\*", "a."],
+        1,
+        [
+            "DIFFERENT",
+            "Shortest witness: b'a\\x00'",
+            "Scope: printable ASCII 0x20-0x7E",
+            "Scoped shortest witness: b'a '",
+            "Scoped hex: 61 20",
+            "Scoped accepted by: pattern 2 only",
+        ],
+    ),
+    (
         "A hard instance reaches the published boundary and refuses to guess",
         ["(a|b)*a[ab]{15}", "(a|b)*a[ab]{16}"],
         3,

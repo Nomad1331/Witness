@@ -116,6 +116,12 @@ MUTATIONS = (
         "            if work is not None:\n                work.spend(1)",
         "            if work is not None:\n                pass",
     ),
+    Mutation(
+        "scope_acceptance_ignored",
+        "witness/automata.py",
+        "                    scope_dfa.accepting[next_scope]\n                    and first_dfa.accepting[next_first] != second_dfa.accepting[next_second]",
+        "                    first_dfa.accepting[next_first] != second_dfa.accepting[next_second]",
+    ),
 )
 
 

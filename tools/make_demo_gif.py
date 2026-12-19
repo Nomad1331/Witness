@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "demo.gif"
-W, H = 960, 560
+W, H = 960, 620
 
 BG_TOP = (7, 15, 28)
 BG_BOTTOM = (13, 23, 42)
@@ -37,6 +37,7 @@ BLUE = (94, 198, 238)
 class Case:
     title: str
     patterns: tuple[str, str]
+    flags: tuple[str, ...] = ()
     lines: tuple[str, ...] = ()
     exit_code: int = 0
 
@@ -45,6 +46,7 @@ CASES = (
     Case("THE PLAUSIBLE REFACTOR", ("([a-z]+-?)+", "[a-z]+(?:-[a-z]+)*")),
     Case("THE REPAIR", ("(?:[a-z]+-)*[a-z]+", "[a-z]+(?:-[a-z]+)*")),
     Case("NOT JUST VISIBLE TEXT", ("a\\*", "a.")),
+    Case("SCOPE IT TO REAL INPUTS", ("a\\*", "a."), flags=("--printable",)),
     Case("IT KNOWS WHEN TO STOP", ("(a|b)*a[ab]{15}", "(a|b)*a[ab]{16}")),
 )
 
@@ -152,7 +154,7 @@ def base_terminal(index: int) -> Image.Image:
     return image
 
 
-def command_text(patterns: tuple[str, str]) -> str:
+def command_text(patterns: tuple[str, str], flags: tuple[str, ...] = ()) -> str:
     # These four display patterns contain no double quote, dollar, backtick
     # or percent sign, so double-quoted args are literal in bash, zsh,
     # PowerShell and cmd.exe. Do not use repr(): it doubles backslashes and
@@ -160,7 +162,7 @@ def command_text(patterns: tuple[str, str]) -> str:
     for pattern in patterns:
         if any(char in pattern for char in ('"', "$", "`", "%")):
             raise ValueError("display pattern needs a shell-specific quoting rule")
-    return "python -m witness " + " ".join(f'"{pattern}"' for pattern in patterns)
+    return " ".join(("python", "-m", "witness", *flags, *(f'"{pattern}"' for pattern in patterns)))
 
 
 def output_colour(line: str) -> tuple[int, int, int]:
@@ -178,7 +180,7 @@ def output_colour(line: str) -> tuple[int, int, int]:
 def terminal_card(index: int, typed_chars: int, shown_lines: int) -> Image.Image:
     image = base_terminal(index)
     draw = ImageDraw.Draw(image)
-    command = command_text(CASES[index].patterns)
+    command = command_text(CASES[index].patterns, CASES[index].flags)
     prompt = "$ "
     draw.text((44, 132), prompt, font=F_CMD, fill=BLUE)
     visible = command[:typed_chars]
@@ -217,7 +219,7 @@ def collect_real_outputs() -> list[Case]:
     collected: list[Case] = []
     for case in CASES:
         completed = subprocess.run(
-            [sys.executable, "-m", "witness", *case.patterns],
+            [sys.executable, "-m", "witness", *case.flags, *case.patterns],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -230,7 +232,13 @@ def collect_real_outputs() -> list[Case]:
             )
         lines = tuple(completed.stdout.strip("\n").splitlines())
         collected.append(
-            Case(case.title, case.patterns, lines=lines, exit_code=completed.returncode)
+            Case(
+                case.title,
+                case.patterns,
+                flags=case.flags,
+                lines=lines,
+                exit_code=completed.returncode,
+            )
         )
     return collected
 
@@ -251,7 +259,7 @@ def main() -> int:
 
     add(title_card(), 2200)
     for index, case in enumerate(CASES):
-        command = command_text(case.patterns)
+        command = command_text(case.patterns, case.flags)
         step = max(1, len(command) // 18)
         for chars in range(0, len(command) + 1, step):
             add(terminal_card(index, chars, 0), 28)

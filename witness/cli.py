@@ -8,7 +8,13 @@ import json
 import sys
 
 from . import __version__
-from .automata import Comparison, compare_compiled, compile_pattern
+from .automata import (
+    Comparison,
+    ScopedSearch,
+    compare_compiled,
+    compile_pattern,
+    find_scoped_witness,
+)
 from .errors import InternalInvariantError, PatternError, ResourceLimit
 from .limits import DEFAULT_LIMITS
 
@@ -24,10 +30,13 @@ full-match is implicit; escape ^ or $ to match the literal byte.
 
 Exit status: 0 EQUIVALENT, 1 DIFFERENT, 2 INVALID/UNSUPPORTED/usage, 3 UNDECIDED, 4 INTERNAL ERROR.
 UNDECIDED covers NFA/DFA/product/work-unit budgets.
+Use --printable or --within PATTERN to also search for a distinguishing input
+inside a practical scope. The default global witness is unchanged.
 
 Options may appear before or after the patterns. Patterns that begin with '-'
 are accepted; if a pattern is an option name or assignment (--json, --help,
---version, --max-* or --max-*=VALUE), put it after an explicit '--' terminator.
+--version, --printable, --within, --within=PATTERN, --max-* or --max-*=VALUE),
+put it after an explicit '--' terminator.
 """
 
 
@@ -56,6 +65,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("first", metavar="PATTERN1", help="first regex in the supported fragment")
     parser.add_argument("second", metavar="PATTERN2", help="second regex in the supported fragment")
     parser.add_argument("--json", action="store_true", help="emit one JSON result on stdout")
+    scope_group = parser.add_mutually_exclusive_group()
+    scope_group.add_argument(
+        "--printable",
+        action="store_true",
+        help="also look for the shortest witness made only of printable ASCII 0x20-0x7E",
+    )
+    scope_group.add_argument(
+        "--within",
+        metavar="PATTERN",
+        help="also look for the shortest witness accepted by this scope pattern (same fragment)",
+    )
     parser.add_argument(
         "--max-nfa-states",
         type=_positive_int,
@@ -85,9 +105,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 _VALUE_OPTIONS = frozenset(
-    {"--max-nfa-states", "--max-dfa-states", "--max-product-states", "--max-work-units"}
+    {"--max-nfa-states", "--max-dfa-states", "--max-product-states", "--max-work-units", "--within"}
 )
-_FLAG_OPTIONS = frozenset({"--json", "--help", "--version"})
+_FLAG_OPTIONS = frozenset({"--json", "--help", "--version", "--printable"})
+_PRINTABLE_SCOPE_PATTERN = r"[\x20-\x7e]*"
 
 
 def _normalise_argv(argv: list[str]) -> list[str]:
@@ -114,6 +135,12 @@ def _normalise_argv(argv: list[str]) -> list[str]:
             index += 1
             continue
         if token in _VALUE_OPTIONS:
+            if token == "--within" and index + 1 < len(argv):
+                # Use the = form so a scope pattern beginning with '-' is
+                # unambiguously a value, not an argparse option.
+                options.append("--within=" + argv[index + 1])
+                index += 2
+                continue
             options.append(token)
             if index + 1 < len(argv):
                 options.append(argv[index + 1])
@@ -207,28 +234,116 @@ def _json_pattern_error(error: PatternError, side: str) -> dict:
     }
 
 
+def _scope_label(kind: str, pattern: str) -> str:
+    if kind == "printable":
+        return "printable ASCII 0x20-0x7E"
+    return f"within {pattern!r}"
+
+
+def _json_scope(
+    kind: str,
+    pattern: str,
+    global_status: str,
+    scoped: ScopedSearch | None,
+) -> dict:
+    payload: dict = {"kind": kind, "pattern": pattern}
+    if global_status == "EQUIVALENT":
+        payload["status"] = "EQUIVALENT"
+        return payload
+    assert scoped is not None
+    payload["status"] = scoped.status
+    if scoped.status == "FOUND":
+        witness = scoped.witness or b""
+        payload["witness"] = {
+            "repr": repr(witness),
+            "hex": witness.hex(),
+            "length": len(witness),
+            "accepted_by": scoped.accepted_by,
+        }
+    payload["product_states"] = scoped.product_states
+    payload["transitions_checked"] = scoped.transitions_checked
+    if scoped.reason is not None:
+        payload["resource"] = scoped.reason
+    return payload
+
+
+def _emit_plain_scope(
+    kind: str,
+    pattern: str,
+    global_status: str,
+    scoped: ScopedSearch | None,
+) -> None:
+    label = _scope_label(kind, pattern)
+    print(f"Scope: {label}")
+    if global_status == "EQUIVALENT":
+        print("Globally equivalent, so there is no difference inside the scope.")
+        return
+    assert scoped is not None
+    if scoped.status == "FOUND":
+        witness = scoped.witness or b""
+        print(
+            f"Scoped shortest witness: {witness!r} ({len(witness)} "
+            f"byte{'s' if len(witness) != 1 else ''})"
+        )
+        print(f"Scoped hex: {witness.hex(' ') if witness else '(empty)'}")
+        side = "pattern 1 only" if scoped.accepted_by == "first" else "pattern 2 only"
+        print(f"Scoped accepted by: {side}")
+        p_word = "state" if scoped.product_states == 1 else "states"
+        t_word = "transition" if scoped.transitions_checked == 1 else "transitions"
+        print(
+            f"Scope search: {scoped.product_states:,} product {p_word}, "
+            f"{scoped.transitions_checked:,} byte {t_word}."
+        )
+    elif scoped.status == "NONE":
+        print("No distinguishing input exists inside this scope; the global difference is outside it.")
+        print(
+            f"Scope search: exhausted {scoped.product_states:,} product states, "
+            f"{scoped.transitions_checked:,} byte transitions."
+        )
+    else:
+        print(f"Scope search: UNDECIDED ({scoped.reason}); no claim about inputs inside the scope.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     raw_argv = sys.argv[1:] if argv is None else list(argv)
     args = parser.parse_args(_normalise_argv(raw_argv))
     limits = _limits_from_args(args)
     patterns = (args.first, args.second)
+    scope_kind: str | None = None
+    scope_pattern: str | None = None
+    if args.printable:
+        scope_kind = "printable"
+        scope_pattern = _PRINTABLE_SCOPE_PATTERN
+    elif args.within is not None:
+        scope_kind = "within"
+        scope_pattern = args.within
     compiled_side: str | None = None
+    scoped: ScopedSearch | None = None
     try:
         compiled = []
         for index, pattern in enumerate(patterns):
             compiled_side = "first" if index == 0 else "second"
             # Compile here so a pattern error can name the side before comparison.
             compiled.append(compile_pattern(pattern, limits))
+        scope_nfa = None
+        if scope_pattern is not None:
+            compiled_side = "scope"
+            scope_nfa = compile_pattern(scope_pattern, limits)
         compiled_side = None
         result = compare_compiled(compiled[0], compiled[1], limits)
+        if scope_nfa is not None and result.status == "DIFFERENT":
+            scoped = find_scoped_witness(compiled[0], compiled[1], scope_nfa, limits)
     except PatternError as error:
         side = compiled_side or "first"
         if args.json:
             print(json.dumps(_json_pattern_error(error, side), sort_keys=True))
         else:
-            display_side = "1" if side == "first" else "2"
-            where = f" in pattern {display_side}"
+            if side == "scope":
+                where = " in scope pattern"
+            else:
+                display_side = "1" if side == "first" else "2"
+                where = f" in pattern {display_side}"
             if error.column is not None:
                 where += f" at column {error.column}"
             print(f"{error.code}{where}: {error.message}", file=sys.stderr)
@@ -258,9 +373,14 @@ def main(argv: list[str] | None = None) -> int:
         return 4
 
     if args.json:
-        print(json.dumps(_json_success(result), sort_keys=True))
+        payload = _json_success(result)
+        if scope_kind is not None and scope_pattern is not None:
+            payload["scope"] = _json_scope(scope_kind, scope_pattern, result.status, scoped)
+        print(json.dumps(payload, sort_keys=True))
     else:
         _emit_plain_result(result)
+        if scope_kind is not None and scope_pattern is not None:
+            _emit_plain_scope(scope_kind, scope_pattern, result.status, scoped)
     return 0 if result.status == "EQUIVALENT" else 1
 
 

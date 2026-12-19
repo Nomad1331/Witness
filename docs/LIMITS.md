@@ -60,6 +60,13 @@ significant decimal digits (to avoid Python's integer-string conversion
 limit). Larger requested values are clamped; exceeding the effective ceiling
 returns `ResourceLimit`, never a raw `RecursionError` or `ValueError`.
 
+`--printable` and `--within PATTERN` add a scoped search after the global
+result. The scope pattern is parsed/compiled with the same limits, and the
+triple-state BFS has its own fresh `max_work_units` budget within the same
+per-call limits. A scoped `NONE` is a claim only about inputs accepted by the
+scope; it does not change a global `DIFFERENT` verdict. Scope outcomes do not
+change the exit code.
+
 ## What `EQUIVALENT` means
 
 With the given budgets, every reachable product pair of deterministic subset

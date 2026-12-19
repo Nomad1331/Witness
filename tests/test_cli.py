@@ -27,7 +27,7 @@ class CliContractTests(unittest.TestCase):
     def test_version_and_help(self):
         version = run_cli("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("witness 1.0.1", version.stdout)
+        self.assertIn("witness 1.1.0", version.stdout)
         help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("Exit status", help_result.stdout)
@@ -194,6 +194,65 @@ class CliContractTests(unittest.TestCase):
             self.assertIn("INTERNAL ERROR", stderr.getvalue())
         finally:
             automata._simulate = original
+
+    def test_printable_scope_reports_typed_witness_in_plain_and_json(self):
+        plain = run_cli("--printable", "a\\*", "a.")
+        self.assertEqual(plain.returncode, 1)
+        self.assertIn("Shortest witness: b'a\\x00' (2 bytes)", plain.stdout)
+        self.assertIn("Scope: printable ASCII 0x20-0x7E", plain.stdout)
+        self.assertIn("Scoped shortest witness: b'a ' (2 bytes)", plain.stdout)
+        self.assertIn("Scoped hex: 61 20", plain.stdout)
+        self.assertIn("Scoped accepted by: pattern 2 only", plain.stdout)
+        self.assertEqual(plain.stderr, "")
+
+        machine = run_cli("--json", "--printable", "a\\*", "a.")
+        self.assertEqual(machine.returncode, 1)
+        payload = json.loads(machine.stdout)
+        self.assertEqual(payload["status"], "DIFFERENT")
+        self.assertEqual(payload["scope"]["kind"], "printable")
+        self.assertEqual(payload["scope"]["pattern"], "[\\x20-\\x7e]*")
+        self.assertEqual(payload["scope"]["status"], "FOUND")
+        self.assertEqual(payload["scope"]["witness"]["hex"], "6120")
+        self.assertEqual(payload["scope"]["witness"]["accepted_by"], "second")
+
+    def test_within_scope_reports_none_and_equivalent(self):
+        none = run_cli("--within", "[0-9]+", "a\\*", "a.")
+        self.assertEqual(none.returncode, 1)
+        self.assertIn("Scope: within '[0-9]+'", none.stdout)
+        self.assertIn("No distinguishing input exists inside this scope", none.stdout)
+        self.assertNotIn("Scoped shortest witness", none.stdout)
+
+        none_json = run_cli("--json", "--within", "[0-9]+", "a\\*", "a.")
+        payload = json.loads(none_json.stdout)
+        self.assertEqual(payload["scope"]["status"], "NONE")
+        self.assertEqual(payload["scope"]["kind"], "within")
+        self.assertGreater(payload["scope"]["product_states"], 0)
+
+        equal = run_cli("--json", "--within", "[0-9]+", "a|b", "[ab]")
+        self.assertEqual(equal.returncode, 0)
+        payload = json.loads(equal.stdout)
+        self.assertEqual(payload["status"], "EQUIVALENT")
+        self.assertEqual(payload["scope"]["status"], "EQUIVALENT")
+
+    def test_invalid_scope_and_mutually_exclusive_flags(self):
+        invalid = run_cli("--within", "[", "a", "b")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("INVALID in scope pattern", invalid.stderr)
+        machine = run_cli("--json", "--within", "[", "a", "b")
+        self.assertEqual(machine.returncode, 2)
+        payload = json.loads(machine.stdout)
+        self.assertEqual(payload["side"], "scope")
+        self.assertEqual(payload["status"], "INVALID")
+
+        both = run_cli("--printable", "--within", "[a-z]+", "a", "b")
+        self.assertEqual(both.returncode, 2)
+        self.assertIn("not allowed with argument", both.stderr)
+
+    def test_within_accepts_option_looking_scope_value(self):
+        result = run_cli("--within", "--bad", "a", "b")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Scope: within '--bad'", result.stdout)
+        self.assertIn("No distinguishing input exists inside this scope", result.stdout)
 
 
 if __name__ == "__main__":
