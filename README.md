@@ -2,6 +2,10 @@
 
 **Prove two regexes accept exactly the same byte strings, or get the shortest input that breaks them.**
 
+![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; a hard pair returns UNDECIDED.](docs/demo.gif)
+
+*22-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
+
 Witness is a small, dependency-free Python command-line tool for checking whether a regular-expression refactor is safe. Give it two patterns. It returns one of:
 
 - **EQUIVALENT** — the two patterns accept exactly the same language.
@@ -189,6 +193,8 @@ Code map:
 | [`witness/limits.py`](witness/limits.py) | Deterministic budget defaults |
 | [`witness/errors.py`](witness/errors.py) | Typed errors and internal invariant failure |
 | [`docs/SPEC.md`](docs/SPEC.md) | Normative contract |
+| [`tools/demo.py`](tools/demo.py) | Guided runnable tour with output checks |
+| [`tools/make_demo_gif.py`](tools/make_demo_gif.py) | Optional Pillow-based rendering of the real CLI output to the GIF above |
 
 ## How we tried to break it
 

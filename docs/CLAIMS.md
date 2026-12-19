@@ -22,6 +22,7 @@ command. Measurements are from 2026-12-19 (IST) on Windows 11 / Python 3.12.9.
 | Defaults: pattern 4096 chars, depth 128, repeat digits 6, NFA 4096, DFA 20000, product 20000, work units 500000 | `witness/limits.py`; `docs/SPEC.md` §4 | Verified by inspection |
 | Accepted patterns agree with Python 3.12.9 bytes regex semantics on the tested corpus | Curated membership tests (all 256 bytes for dot, etc.); 80 generated patterns × 25 random inputs in the suite; fixed-seed character/escape/range cases; earlier larger ad-hoc probes not tracked as reproducible evidence and not counted here | Verified on tested corpus; not a proof over all patterns |
 | `UNDECIDED` latency for the 15/16 suffix example is about 1.0s and for `.{0,1024}` about 2.7s on the development machine | measured with `time.perf_counter`; machine-dependent, not contractual bounds | Measured once; approximate |
+| The README GIF is rendered from real Witness CLI output | `tools/make_demo_gif.py` runs each displayed command via subprocess, captures stdout, and renders those lines; output is 124 frames / 22.6s / 1,700,356 bytes at generation. Pillow is needed only to regenerate the GIF | Verified by code and generated file |
 | Code Olympics lane is Precision; README names discipline, run commands, decisions and AI usage | README top matter, "Main decisions", "How AI tools were used"; official brief requirements | Verified by inspection |
 
 ## What is deliberately not claimed
@@ -38,4 +39,3 @@ command. Measurements are from 2026-12-19 (IST) on Windows 11 / Python 3.12.9.
   work-unit counts are deterministic; elapsed time is not promised.
 - That the same-NFA `_simulate` replay is a parser-independent semantic
   oracle. Python-re differential tests are the independent semantic check.
-
