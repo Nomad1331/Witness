@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "witness", *arguments],
+        cwd=REPO_ROOT,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+
+
+class CliContractTests(unittest.TestCase):
+    def test_version_and_help(self):
+        version = run_cli("--version")
+        self.assertEqual(version.returncode, 0)
+        self.assertIn("witness 1.0.0", version.stdout)
+        help_result = run_cli("--help")
+        self.assertEqual(help_result.returncode, 0)
+        self.assertIn("Exit status", help_result.stdout)
+        self.assertIn("UNDECIDED", help_result.stdout)
+        self.assertIn("full-match", help_result.stdout)
+
+    def test_equivalent_plain_output_exit_zero(self):
+        result = run_cli("a|b", "[ab]")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("EQUIVALENT", result.stdout)
+        self.assertIn("exactly the same byte strings", result.stdout)
+        self.assertIn("Explored:", result.stdout)
+        self.assertEqual(result.stderr, "")
+
+    def test_different_plain_output_exit_one(self):
+        result = run_cli("ab|cd", "a(b|c)d")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("DIFFERENT", result.stdout)
+        self.assertIn("Shortest witness: b'ab' (2 bytes)", result.stdout)
+        self.assertIn("Hex: 61 62", result.stdout)
+        self.assertIn("Accepted by: pattern 1 only", result.stdout)
+        self.assertEqual(result.stderr, "")
+
+    def test_empty_witness_is_displayed(self):
+        result = run_cli("a*", "a+")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Shortest witness: b'' (0 bytes)", result.stdout)
+        self.assertIn("Hex: (empty)", result.stdout)
+        self.assertIn("Accepted by: pattern 1 only", result.stdout)
+
+    def test_second_pattern_side_is_not_confused(self):
+        result = run_cli("a+", "a*")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Accepted by: pattern 2 only", result.stdout)
+
+    def test_invalid_and_unsupported_exit_two_on_stderr(self):
+        invalid = run_cli("a{", "a")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, "")
+        self.assertIn("INVALID in pattern 1 at column", invalid.stderr)
+        second = run_cli("a", "([a)")
+        self.assertEqual(second.returncode, 2)
+        self.assertIn("INVALID in pattern 2", second.stderr)
+        unsupported = run_cli("a*?", "a*")
+        self.assertEqual(unsupported.returncode, 2)
+        self.assertIn("UNSUPPORTED in pattern 1", unsupported.stderr)
+
+    def test_undecided_exit_three(self):
+        result = run_cli("a", "b", "--max-product-states", "1")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("UNDECIDED", result.stdout)
+        self.assertIn("No equivalence claim is made", result.stdout)
+        self.assertIn("product-state", result.stdout)
+
+    def test_limit_override_controls_undecided_vs_different(self):
+        arguments = ("(a|b)*a[ab]{4}", "(a|b)*a[ab]{5}")
+        capped = run_cli(*arguments, "--max-product-states", "5", "--max-dfa-states", "5")
+        self.assertEqual(capped.returncode, 3)
+        unrestricted = run_cli(*arguments)
+        self.assertEqual(unrestricted.returncode, 1)
+        self.assertIn("Shortest witness: b'aaaaa'", unrestricted.stdout)
+
+    def test_json_different_shape(self):
+        result = run_cli("--json", "ab|cd", "a(b|c)d")
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "DIFFERENT")
+        self.assertEqual(payload["witness"]["hex"], "6162")
+        self.assertEqual(payload["witness"]["repr"], "b'ab'")
+        self.assertEqual(payload["witness"]["length"], 2)
+        self.assertEqual(payload["witness"]["accepted_by"], "first")
+        self.assertEqual(payload["stats"]["product_states"], 4)
+        self.assertGreater(payload["stats"]["transitions_checked"], 0)
+
+    def test_json_empty_witness_shape(self):
+        result = run_cli("--json", "a*", "a+")
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["witness"]["hex"], "")
+        self.assertEqual(payload["witness"]["repr"], "b''")
+        self.assertEqual(payload["witness"]["length"], 0)
+
+    def test_json_equivalent_shape(self):
+        result = run_cli("--json", "a|b", "[ab]")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "EQUIVALENT")
+        self.assertNotIn("witness", payload)
+        self.assertEqual(payload["stats"]["product_states"], 4)
+        self.assertEqual(payload["stats"]["transitions_checked"], 1024)
+
+    def test_json_error_and_undecided_shapes(self):
+        invalid = run_cli("--json", "a*?", "a")
+        self.assertEqual(invalid.returncode, 2)
+        payload = json.loads(invalid.stdout)
+        self.assertEqual(payload["status"], "UNSUPPORTED")
+        self.assertEqual(payload["side"], "first")
+        self.assertEqual(payload["column"], 3)
+        undecided = run_cli("--json", "a", "b", "--max-product-states", "1")
+        self.assertEqual(undecided.returncode, 3)
+        payload = json.loads(undecided.stdout)
+        self.assertEqual(payload["status"], "UNDECIDED")
+        self.assertEqual(payload["resource"], "product_states")
+        self.assertNotIn("EQUIVALENT", undecided.stdout)
+
+    def test_invalid_budget_argument_is_usage_error(self):
+        zero = run_cli("a", "a", "--max-product-states", "0")
+        self.assertEqual(zero.returncode, 2)
+        self.assertIn("positive integer", zero.stderr)
+        text = run_cli("a", "a", "--max-product-states", "many")
+        self.assertEqual(text.returncode, 2)
+        self.assertIn("positive integer", text.stderr.lower())
+        self.assertIn("error", text.stderr.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
