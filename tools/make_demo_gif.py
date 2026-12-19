@@ -153,7 +153,14 @@ def base_terminal(index: int) -> Image.Image:
 
 
 def command_text(patterns: tuple[str, str]) -> str:
-    return "python -m witness " + " ".join(repr(p) for p in patterns)
+    # These four display patterns contain no double quote, dollar, backtick
+    # or percent sign, so double-quoted args are literal in bash, zsh,
+    # PowerShell and cmd.exe. Do not use repr(): it doubles backslashes and
+    # makes the displayed command disagree with the actual invocation.
+    for pattern in patterns:
+        if any(char in pattern for char in ('"', "$", "`", "%")):
+            raise ValueError("display pattern needs a shell-specific quoting rule")
+    return "python -m witness " + " ".join(f'"{pattern}"' for pattern in patterns)
 
 
 def output_colour(line: str) -> tuple[int, int, int]:
@@ -218,8 +225,10 @@ def collect_real_outputs() -> list[Case]:
             check=False,
         )
         if completed.returncode not in (0, 1, 3):
-            raise SystemExit(f"unexpected exit for {case.patterns}: {completed.returncode}\\n{completed.stderr}")
-        lines = tuple(completed.stdout.strip("\\n").splitlines())
+            raise SystemExit(
+                f"unexpected exit for {case.patterns}: {completed.returncode}\n{completed.stderr}"
+            )
+        lines = tuple(completed.stdout.strip("\n").splitlines())
         collected.append(
             Case(case.title, case.patterns, lines=lines, exit_code=completed.returncode)
         )
@@ -272,7 +281,16 @@ def main() -> int:
         optimize=True,
         disposal=2,
     )
-    print(f"Wrote {OUTPUT} ({len(frames)} frames, {sum(durations) / 1000:.1f}s, {OUTPUT.stat().st_size:,} bytes)")
+    with Image.open(OUTPUT) as saved:
+        saved_frames = saved.n_frames
+        saved_ms = 0
+        for frame_index in range(saved_frames):
+            saved.seek(frame_index)
+            saved_ms += saved.info.get("duration", 0)
+    print(
+        f"Wrote {OUTPUT} ({saved_frames} GIF frames, {saved_ms / 1000:.2f}s, "
+        f"{OUTPUT.stat().st_size:,} bytes)"
+    )
     return 0
 
 

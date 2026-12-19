@@ -46,8 +46,9 @@ These are deterministic work counters, not wall-clock timeouts. Reaching any
 of them returns `UNDECIDED` with exit code 3. No cap exhaustion can be
 converted into `EQUIVALENT`. The work-unit counter charges each NFA state
 inspected while building a deterministic row plus each byte-label bit
-processed in that row, across both patterns. It bounds subset work even when
-the state counts alone would not.
+processed in that row, across both patterns, and each active NFA state
+inspected during the two witness-replay simulations. It bounds subset work
+even when the state counts alone would not.
 
 Raising a cap can be useful on a hard instance, but may cost time and memory.
 The result is always relative to the stated caps. A proof of equality is a

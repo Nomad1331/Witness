@@ -11,7 +11,7 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 64 tests in 25.431s
+Ran 67 tests in 24.665s
 OK
 ```
 
@@ -24,36 +24,36 @@ The suite contains:
 | `test_equivalence.py` | EQUIVALENT/DIFFERENT verdicts, shortest/lex witness, all-byte shortlex, high-byte 5-byte witness, longer suffix witness, symmetry, determinism, internal replay |
 | `test_limits.py` | NFA/DFA/product/work/repeat/depth budgets, zero/negative public budgets, overrides, honest refusal |
 | `test_cli.py` | real subprocess invocations, exit codes, plain/JSON output, both sides, dash-leading patterns, `--` terminator, bad flags |
-| `test_oracles.py` | random valid patterns vs Python re; random A/B pairs vs exhaustive shortlex within stated bounds; witness certification; identities |
+| `test_oracles.py` | depth-2 and depth-3 random patterns vs Python re (escapes, negation, high bytes); random A/B pairs vs exhaustive shortlex within stated bounds; general pairs with Python-certified witnesses; DOTALL oracle self-check; identities |
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 64.
+machine-dependent; the completed test count at this record is 67.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (25.40s, 64 tests)
-01 dot_only_matches_NUL: KILLED (25.75s; FAILED (failures=449))
-02 required_repeat_copies_dropped: KILLED (22.40s; FAILED (failures=186))
-03 optional_repeat_copies_dropped: KILLED (21.06s; FAILED (failures=95))
-04 witness_path_not_reversed: KILLED (25.69s; FAILED (failures=2, errors=26))
-05 empty_string_difference_never_checked: KILLED (25.45s; FAILED (failures=51, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (24.66s; FAILED (failures=17))
-07 diff_acceptance_check_removed: KILLED (25.22s; FAILED (failures=100))
-08 newline_escape_decodes_to_vertical_tab: KILLED (24.42s; FAILED (failures=96))
-09 start_epsilon_closure_omitted: KILLED (17.26s; FAILED (failures=1141, errors=1))
-10 negated_class_ignores_negation: KILLED (25.52s; FAILED (failures=179))
-11 reversed_class_range_accepted: KILLED (25.35s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (24.83s; FAILED (failures=8))
-SUMMARY: 12/12 mutants killed; ALL GOOD; 313.2s
+CONTROL baseline: PASS (25.64s, 67 tests)
+01 dot_only_matches_NUL: KILLED (25.89s; FAILED (failures=463))
+02 required_repeat_copies_dropped: KILLED (22.74s; FAILED (failures=239))
+03 optional_repeat_copies_dropped: KILLED (21.27s; FAILED (failures=122))
+04 witness_path_not_reversed: KILLED (25.55s; FAILED (failures=2, errors=33))
+05 empty_string_difference_never_checked: KILLED (25.57s; FAILED (failures=51, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (25.63s; FAILED (failures=17))
+07 diff_acceptance_check_removed: KILLED (26.08s; FAILED (failures=150))
+08 newline_escape_decodes_to_vertical_tab: KILLED (25.69s; FAILED (failures=112))
+09 start_epsilon_closure_omitted: KILLED (17.94s; FAILED (failures=1292, errors=1))
+10 negated_class_ignores_negation: KILLED (26.00s; FAILED (failures=207))
+11 reversed_class_range_accepted: KILLED (25.87s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (25.82s; FAILED (failures=8))
+SUMMARY: 12/12 mutants killed; ALL GOOD; 319.9s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 64 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 67 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -75,25 +75,27 @@ transition and work-unit counts are deterministic. The 15/16 suffix example
 is shown in the README; `.{0,512}` can complete when `--max-work-units` is
 raised (covered by `test_work_unit_budget_can_be_overridden`).
 
-## 4. Independent reviews that found real issues, all addressed
+## 4. Review-driven changes
 
-- A cold judge scored the earlier 58-test artifact 84.2/100 and flagged low
-  Innovation, lack of a recording, dash-leading CLI patterns, oracle breadth
-  and replay-overclaim wording.
-- A QA/claims audit reproduced the core results from a clean copy and found
-  the demo's printed shell command mis-quoted backslashes, incomplete exit
-  code docs, weaker-than-worded oracle bounds, untracked ad-hoc claims and
-  mutation scoring that accepted any non-zero exit.
-- A formal breaker found dash-leading option ambiguity, zero-budget API
-  defects and unbounded work per state on dense optional chains; it found no
-  semantic mismatch in large exhaustive differential probes.
+Development included independent fresh-context review passes. This record
+does not treat reviewer scores as measurements; only the resulting observable
+changes are claimed here. Those changes were:
 
-Changes made in response: `_normalise_argv` + `--` docs/tests; compile once
-per CLI call; positive validation for DFA/product/work budgets; label-mask
-merging in DFA transition construction; shared work-unit budget; bounded
-oracle wording plus longer/high-byte witness tests; demo no longer prints a
-copy-paste shell command; stricter mutation scoring plus parser/CLI mutants;
-exit-code and replay wording corrections; work budget in spec/README/claims.
+- `_normalise_argv` so dash-leading positional patterns work, plus `--`
+  terminator tests and docs;
+- compile each pattern once per CLI call; validate positive DFA/product/work
+  budgets at the public API boundary;
+- label-mask merging in DFA transition construction and a shared work-unit
+  budget, including witness-replay state visits;
+- longer/high-byte witness tests and explicitly bounded oracle wording;
+- depth-3 randomized Python-`re` differential covering escapes, negated
+  classes, NUL/newline and 0xFF, plus general-pair witness certification and
+  a DOTALL oracle self-check;
+- stricter mutation scoring (completed test count plus `FAILED (` required),
+  with added parser/CLI mutants;
+- exit-code documentation, replay-overclaim wording, work-budget wording and
+  README GIF command quoting corrected; a generated media file is embedded
+  in the README.
 
 ## 5. Reproduce
 

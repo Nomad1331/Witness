@@ -136,8 +136,10 @@ repeat count above the decimal cap) is an `UNDECIDED` resource result, not an
 `INVALID` pattern. Crossing an NFA, DFA, product or work-unit budget is also
 `UNDECIDED`. The work-unit counter charges each NFA state inspected while
 building a deterministic transition row plus each byte-label bit processed in
-that row, across both patterns. A `Limits` value below 1 for a DFA, product or
-work budget is refused as that same resource result rather than accepted.
+that row, across both patterns, and each active NFA state inspected in the
+two membership-replay simulations of a candidate witness. A `Limits` value
+below 1 for a DFA, product or work budget is refused as that same resource
+result rather than accepted.
 
 `EQUIVALENT` is returned only after every reachable product pair has been
 explored and every one of its 256 byte transitions has been examined without

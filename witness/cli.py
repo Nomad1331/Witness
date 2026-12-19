@@ -26,8 +26,8 @@ Exit status: 0 EQUIVALENT, 1 DIFFERENT, 2 INVALID/UNSUPPORTED/usage, 3 UNDECIDED
 UNDECIDED covers NFA/DFA/product/work-unit budgets.
 
 Options may appear before or after the patterns. Patterns that begin with '-'
-are accepted; if a pattern is exactly an option name (--json, --help,
---version or a --max-* option), put it after an explicit '--' terminator.
+are accepted; if a pattern is an option name or assignment (--json, --help,
+--version, --max-* or --max-*=VALUE), put it after an explicit '--' terminator.
 """
 
 
