@@ -15,9 +15,9 @@ Ran 86 tests in 32.522s
 OK
 ```
 
-An anonymous clean clone of public commit `cbef552` (branch
-`feature/scoped-witnesses`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 83 tests in 38.212s` /
+An anonymous clean clone of public commit `10b1002` (on
+`feature/scoped-witnesses`, later merged to `main`) independently ran
+`python -m unittest discover -s tests -t . -q` → `Ran 86 tests in 34.598s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
 `tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.1.0.
 
@@ -140,6 +140,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50540860024` on final code-bearing commit `cbef552`: **all 6 jobs
+Run `50543469202` on final code-bearing commit `10b1002`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.
