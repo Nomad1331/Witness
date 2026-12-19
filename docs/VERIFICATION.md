@@ -11,7 +11,7 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 86 tests in 32.522s
+Ran 99 tests in 37.719s
 OK
 ```
 
@@ -31,39 +31,41 @@ The suite contains:
 | `test_limits.py` | NFA/DFA/product/work/repeat/depth budgets, zero/negative public budgets, overrides, honest refusal |
 | `test_cli.py` | real subprocess invocations, exit codes, plain/JSON output, both sides, dash-leading patterns, `--` terminator, bad flags |
 | `test_scope.py` | scoped `--printable`/`--within` search: shortest scoped witness, NONE vs global DIFFERENT, empty witness, shortlex order, product/work cap UNDECIDED, scope replay invariant |
+| `test_directions.py` | bidirectional migration report: old-only/new-only shortest witnesses, one-sided differences, scope filtering per direction, high bytes, empty scopes, partial outcome under caps, replay invariant |
 | `test_oracles.py` | depth-2 and depth-3 random patterns vs Python re (escapes, negation, high bytes); random A/B pairs vs exhaustive shortlex within stated bounds; general pairs with Python-certified witnesses; DOTALL oracle self-check; identities |
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 86.
+machine-dependent; the completed test count at this record is 99.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (34.15s, 86 tests)
-01 dot_only_matches_NUL: KILLED (33.40s; FAILED (failures=468))
-02 required_repeat_copies_dropped: KILLED (33.28s; FAILED (failures=241))
-03 optional_repeat_copies_dropped: KILLED (30.35s; FAILED (failures=122))
-04 witness_path_not_reversed: KILLED (31.66s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (34.61s; FAILED (failures=52, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (34.66s; FAILED (failures=18))
-07 diff_acceptance_check_removed: KILLED (32.63s; FAILED (failures=160))
-08 newline_escape_decodes_to_vertical_tab: KILLED (35.26s; FAILED (failures=112))
-09 start_epsilon_closure_omitted: KILLED (23.53s; FAILED (failures=1303, errors=1))
-10 negated_class_ignores_negation: KILLED (33.94s; FAILED (failures=207))
-11 reversed_class_range_accepted: KILLED (33.79s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (31.39s; FAILED (failures=13))
-13 highest_byte_dfa_transition_dropped: KILLED (34.37s; FAILED (failures=2))
-14 witness_replay_work_uncharged: KILLED (34.53s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (31.97s; FAILED (failures=3, errors=4))
-SUMMARY: 15/15 mutants killed; ALL GOOD; 523.8s
+CONTROL baseline: PASS (40.40s, 99 tests)
+01 dot_only_matches_NUL: KILLED (38.70s; FAILED (failures=468))
+02 required_repeat_copies_dropped: KILLED (36.85s; FAILED (failures=249))
+03 optional_repeat_copies_dropped: KILLED (34.77s; FAILED (failures=126))
+04 witness_path_not_reversed: KILLED (38.65s; FAILED (failures=4, errors=35))
+05 empty_string_difference_never_checked: KILLED (39.83s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (41.80s; FAILED (failures=19))
+07 diff_acceptance_check_removed: KILLED (38.75s; FAILED (failures=163))
+08 newline_escape_decodes_to_vertical_tab: KILLED (41.87s; FAILED (failures=112))
+09 start_epsilon_closure_omitted: KILLED (27.88s; FAILED (failures=1313, errors=1))
+10 negated_class_ignores_negation: KILLED (40.98s; FAILED (failures=208))
+11 reversed_class_range_accepted: KILLED (38.65s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (38.83s; FAILED (failures=16))
+13 highest_byte_dfa_transition_dropped: KILLED (39.90s; FAILED (failures=3))
+14 witness_replay_work_uncharged: KILLED (41.30s; FAILED (failures=1))
+15 scope_acceptance_ignored: KILLED (37.57s; FAILED (failures=3, errors=4))
+16 new_only_direction_ignored: KILLED (42.30s; FAILED (failures=7))
+SUMMARY: 16/16 mutants killed; ALL GOOD; 659.4s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 86 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 99 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe

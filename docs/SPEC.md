@@ -197,6 +197,7 @@ Options:
 | Option | Meaning |
 |---|---|
 | `--json` | Emit one machine-readable JSON result to stdout |
+| `--directions` | Also report shortest `OLD_ONLY` and `NEW_ONLY` witnesses (pattern 1 = old, pattern 2 = new) |
 | `--printable` | Also search for the shortest distinguishing witness over printable ASCII 0x20-0x7E |
 | `--within PATTERN` | Also search for the shortest distinguishing witness accepted by this scope regex |
 | `--max-nfa-states N` | Override the per-pattern NFA state budget |
@@ -264,7 +265,59 @@ scope pattern exits 2 and errors name the `scope` side. An argparse usage
 error (for example combining `--printable` with `--within`) remains plain
 usage and exit 2.
 
-## 8. Out of scope
+## 8. Directional migration report
+
+`--directions` adds a report of both directions of a language change. Pattern
+1 is the old validator and pattern 2 is the new validator in this convention.
+It adds information; it does not change the global verdict or exit code.
+
+For each direction, the first witness discovered by BFS in byte-ascending
+order is the shortest and lexicographically smallest witness for that
+direction:
+
+- `OLD_ONLY` / JSON `directions.first_only`: accepted by pattern 1 and
+  rejected by pattern 2 (accidental narrowing when pattern 1 is old).
+- `NEW_ONLY` / JSON `directions.second_only`: accepted by pattern 2 and
+  rejected by pattern 1 (accidental widening when pattern 2 is new).
+
+Each direction is independently `FOUND`, `NONE`, or `UNDECIDED` with a
+resource name. A single BFS over pair states (or triple states with a scope)
+continues until both directions are found or the queue/budget ends. If a
+budget ends the search after one direction was found, that found direction is
+still reported and the other is `UNDECIDED`, never silently `NONE`. If the
+global result is `EQUIVALENT`, both directions are `NONE` without another
+search. A global `UNDECIDED` exits 3 before a directional report is made.
+
+With `--within PATTERN` or `--printable`, the global directions are always
+reported unrestricted, and `scope.directions` / `Scoped directions` gives the
+same two outcomes restricted to scope-accepted inputs. The ordinary `scope`
+witness is then the shortest/lexicographically first of the two found scoped
+direction witnesses. Scope parsing and budget errors follow §7 and cannot
+change the global exit code. Directional BFS uses its own fresh work budget
+and `max_product_states` over its pairs or triples; its detailed statistics
+are in JSON `directions.product_states` and `directions.transitions_checked`
+(and `scope.directions.*` for scope).
+
+JSON adds top-level `directions` when the flag is present:
+
+```json
+{
+  "directions": {
+    "first_only": {"status": "FOUND", "witness": {"repr": "b'aa'", "hex": "6161", "length": 2}},
+    "second_only": {"status": "FOUND", "witness": {"repr": "b'aaaaaa'", "hex": "616161616161", "length": 6}},
+    "product_states": 7,
+    "transitions_checked": 1634
+  }
+}
+```
+
+`NONE` outcomes have no witness fields; `UNDECIDED` outcomes include
+`resource`. Plain output uses the labels `OLD_ONLY (pattern 1 accepts,
+pattern 2 rejects)` and `NEW_ONLY (pattern 2 accepts, pattern 1 rejects)`.
+The flag is mutually exclusive with nothing; it composes with `--json`,
+`--within` and `--printable`.
+
+## 9. Out of scope
 
 - Perl/Python regex extensions: anchors, backreferences, lookaround,
   possessive/lazy quantifiers, flags, comments, shorthands, Unicode classes.
@@ -274,7 +327,7 @@ usage and exit 2.
 - Performance racing. Witness is a proof tool; its caps trade completeness on
   pathological patterns for a deterministic, honest answer.
 
-## 9. Change control
+## 10. Change control
 
 This file is the source of truth for the product contract. A behaviour change
 updates this specification and the tests that pin it.

@@ -10,9 +10,12 @@ import sys
 from . import __version__
 from .automata import (
     Comparison,
+    DirectionOutcome,
+    DirectionalSearch,
     ScopedSearch,
     compare_compiled,
     compile_pattern,
+    find_directional_witnesses,
     find_scoped_witness,
 )
 from .errors import InternalInvariantError, PatternError, ResourceLimit
@@ -32,6 +35,8 @@ Exit status: 0 EQUIVALENT, 1 DIFFERENT, 2 INVALID/UNSUPPORTED/usage, 3 UNDECIDED
 UNDECIDED covers NFA/DFA/product/work-unit budgets.
 Use --printable or --within PATTERN to also search for a distinguishing input
 inside a practical scope. The default global witness is unchanged.
+Use --directions to report the shortest OLD_ONLY and NEW_ONLY witnesses
+(pattern 1 is old, pattern 2 is new) in addition to the usual result.
 
 Options may appear before or after the patterns. Patterns that begin with '-'
 are accepted; if a pattern is an option name or assignment (--json, --help,
@@ -65,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("first", metavar="PATTERN1", help="first regex in the supported fragment")
     parser.add_argument("second", metavar="PATTERN2", help="second regex in the supported fragment")
     parser.add_argument("--json", action="store_true", help="emit one JSON result on stdout")
+    parser.add_argument(
+        "--directions",
+        action="store_true",
+        help="also report shortest OLD_ONLY and NEW_ONLY witnesses (pattern 1 old, pattern 2 new)",
+    )
     scope_group = parser.add_mutually_exclusive_group()
     scope_group.add_argument(
         "--printable",
@@ -107,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
 _VALUE_OPTIONS = frozenset(
     {"--max-nfa-states", "--max-dfa-states", "--max-product-states", "--max-work-units", "--within"}
 )
-_FLAG_OPTIONS = frozenset({"--json", "--help", "--version", "--printable"})
+_FLAG_OPTIONS = frozenset({"--json", "--help", "--version", "--printable", "--directions"})
 _PRINTABLE_SCOPE_PATTERN = r"[\x20-\x7e]*"
 
 
@@ -281,6 +291,87 @@ def _json_scope(
     return payload
 
 
+def _json_direction_outcome(outcome: DirectionOutcome) -> dict:
+    payload: dict = {"status": outcome.status}
+    if outcome.status == "FOUND":
+        witness = outcome.witness or b""
+        payload["witness"] = {
+            "repr": repr(witness),
+            "hex": witness.hex(),
+            "length": len(witness),
+        }
+    if outcome.reason is not None:
+        payload["resource"] = outcome.reason
+    return payload
+
+
+def _json_directions(result: DirectionalSearch) -> dict:
+    return {
+        "first_only": _json_direction_outcome(result.first_only),
+        "second_only": _json_direction_outcome(result.second_only),
+        "product_states": result.product_states,
+        "transitions_checked": result.transitions_checked,
+    }
+
+
+def _emit_plain_directions(label: str, result: DirectionalSearch) -> None:
+    print(label)
+    lines = (
+        ("OLD_ONLY (pattern 1 accepts, pattern 2 rejects)", result.first_only),
+        ("NEW_ONLY (pattern 2 accepts, pattern 1 rejects)", result.second_only),
+    )
+    for title, outcome in lines:
+        if outcome.status == "FOUND":
+            witness = outcome.witness or b""
+            print(
+                f"  {title}: {witness!r} ({len(witness)} "
+                f"byte{'s' if len(witness) != 1 else ''})"
+            )
+        elif outcome.status == "NONE":
+            print(f"  {title}: NONE")
+        else:
+            print(f"  {title}: UNDECIDED ({outcome.reason}); no claim")
+
+
+def _scoped_from_directions(result: DirectionalSearch) -> ScopedSearch:
+    candidates: list[tuple[bytes, str]] = []
+    if result.first_only.status == "FOUND":
+        candidates.append((result.first_only.witness or b"", "first"))
+    if result.second_only.status == "FOUND":
+        candidates.append((result.second_only.witness or b"", "second"))
+    if candidates:
+        witness, side = min(candidates, key=lambda item: (len(item[0]), item[0]))
+        return ScopedSearch(
+            "FOUND",
+            witness,
+            side,
+            product_states=result.product_states,
+            transitions_checked=result.transitions_checked,
+        )
+    reasons = [
+        outcome.reason
+        for outcome in (result.first_only, result.second_only)
+        if outcome.status == "UNDECIDED"
+    ]
+    if reasons:
+        return ScopedSearch("UNDECIDED", reason=reasons[0])
+    return ScopedSearch(
+        "NONE",
+        product_states=result.product_states,
+        transitions_checked=result.transitions_checked,
+    )
+
+
+def _no_differences() -> DirectionalSearch:
+    none = DirectionOutcome("NONE")
+    return DirectionalSearch(none, none)
+
+
+def _undecided_directions(reason: str) -> DirectionalSearch:
+    outcome = DirectionOutcome("UNDECIDED", reason=reason)
+    return DirectionalSearch(outcome, outcome)
+
+
 def _emit_plain_scope(
     kind: str,
     pattern: str,
@@ -334,6 +425,8 @@ def main(argv: list[str] | None = None) -> int:
         scope_pattern = args.within
     compiled_side: str | None = None
     scoped: ScopedSearch | None = None
+    scoped_directions: DirectionalSearch | None = None
+    directions: DirectionalSearch | None = None
     try:
         compiled = []
         for index, pattern in enumerate(patterns):
@@ -380,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         except ResourceLimit as error:
             scoped = ScopedSearch("UNDECIDED", reason=error.resource)
+            if args.directions:
+                scoped_directions = _undecided_directions(error.resource)
         except InternalInvariantError as error:
             if args.json:
                 print(json.dumps({"status": "INTERNAL_ERROR", "message": error.message}, sort_keys=True))
@@ -388,7 +483,15 @@ def main(argv: list[str] | None = None) -> int:
             return 4
         else:
             try:
-                scoped = find_scoped_witness(compiled[0], compiled[1], scope_nfa, limits)
+                if args.directions:
+                    scoped_directions = find_directional_witnesses(
+                        compiled[0], compiled[1], scope_nfa, limits
+                    )
+                    scoped = _scoped_from_directions(scoped_directions)
+                else:
+                    scoped = find_scoped_witness(
+                        compiled[0], compiled[1], scope_nfa, limits
+                    )
             except InternalInvariantError as error:
                 if args.json:
                     print(json.dumps({"status": "INTERNAL_ERROR", "message": error.message}, sort_keys=True))
@@ -406,15 +509,51 @@ def main(argv: list[str] | None = None) -> int:
         except ResourceLimit:
             pass
 
+    if args.directions:
+        if result.status == "EQUIVALENT":
+            directions = _no_differences()
+        else:
+            try:
+                directions = find_directional_witnesses(
+                    compiled[0], compiled[1], None, limits
+                )
+            except InternalInvariantError as error:
+                if args.json:
+                    print(json.dumps({"status": "INTERNAL_ERROR", "message": error.message}, sort_keys=True))
+                else:
+                    print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
+                return 4
+
     if args.json:
         payload = _json_success(result)
+        if args.directions and directions is not None:
+            payload["directions"] = _json_directions(directions)
         if scope_kind is not None and scope_pattern is not None:
             payload["scope"] = _json_scope(scope_kind, scope_pattern, result.status, scoped)
+            if (
+                args.directions
+                and scoped_directions is not None
+                and result.status == "DIFFERENT"
+            ):
+                payload["scope"]["directions"] = _json_directions(scoped_directions)
         print(json.dumps(payload, sort_keys=True))
     else:
         _emit_plain_result(result)
+        if args.directions and directions is not None:
+            _emit_plain_directions(
+                "Directions (pattern 1 = old, pattern 2 = new)", directions
+            )
         if scope_kind is not None and scope_pattern is not None:
             _emit_plain_scope(scope_kind, scope_pattern, result.status, scoped)
+            if (
+                args.directions
+                and scoped_directions is not None
+                and result.status == "DIFFERENT"
+            ):
+                _emit_plain_directions(
+                    f"Scoped directions ({_scope_label(scope_kind, scope_pattern)})",
+                    scoped_directions,
+                )
     return 0 if result.status == "EQUIVALENT" else 1
 
 

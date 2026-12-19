@@ -1,16 +1,16 @@
 # Witness
 
-**Prove two regexes accept exactly the same byte strings, or get the shortest input that breaks them.**
+**A migration safety report for regex validators.**
 
-When a validation regex changes in code review, this tells you whether the accepted byte language changed — and gives the shortest input that proves it.
+When a validator regex changes, Witness tells you what changed: inputs the new version **newly accepts** (accidental widening), inputs it **newly rejects** (accidental narrowing), or a proof that the two versions accept exactly the same byte strings.
 
-Use **`--printable`** when you want an input a person can actually type, or **`--within PATTERN`** to ask whether the difference reaches the inputs your program actually accepts. The global shortest proof witness is always reported too.
+Use **`--directions`** for both regression directions, **`--within PATTERN`** to ask which differences reach the inputs your program actually accepts, and **`--printable`** for a shortest witness a person can type. The default global verdict is unchanged.
 
-![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; the printable scope finds b'a '; a hard pair returns UNDECIDED.](docs/demo.gif)
+![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; the printable scope finds b'a '; directions report old-only b'aa' and new-only b'aaaaaa'; a hard pair returns UNDECIDED.](docs/demo.gif)
 
-*28-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
+*33-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
 
-Witness is a small, dependency-free Python command-line tool for checking whether a regular-expression refactor is safe. Give it two patterns. It returns one of:
+Witness is a small, dependency-free Python command-line tool for checking whether a regular-expression migration is safe. Give it the old pattern first and the new pattern second. Its core result is one of:
 
 - **EQUIVALENT** — the two patterns accept exactly the same language.
 - **DIFFERENT** — a shortest witness (and the side that accepts it), such as `b'a-'`, so the disagreement is concrete.
@@ -71,6 +71,29 @@ python -m witness "(a|b)*a[ab]{15}" "(a|b)*a[ab]{16}"
 ```
 
 `--help` lists the fragment and options. `python tools/demo.py` runs a short guided set of cases.
+
+## Migration report: what did the new validator change?
+
+Pass the **old** validator as pattern 1 and the **new** one as pattern 2, then add `--directions`. This example is a range change:
+
+```bash
+python -m witness --directions "[a-z]{2,5}" "[a-z]{3,6}"
+```
+
+```text
+DIFFERENT
+Shortest witness: b'aa' (2 bytes)
+Hex: 61 61
+Accepted by: pattern 1 only
+Explored: 3 product states, 610 byte transitions.
+Directions (pattern 1 = old, pattern 2 = new)
+  OLD_ONLY (pattern 1 accepts, pattern 2 rejects): b'aa' (2 bytes)
+  NEW_ONLY (pattern 2 accepts, pattern 1 rejects): b'aaaaaa' (6 bytes)
+```
+
+The ordinary shortest witness `b'aa'` only shows the narrowing. `--directions` also gives `b'aaaaaa'`, the shortest input the new validator wrongly accepts. Each direction is the first discovery in BFS shortlex order for that direction.
+
+Add `--within "[a-z]{2,5}"` and the report becomes scope-aware: `OLD_ONLY b'aa'` is still found, while scoped `NEW_ONLY` is **NONE** because `b'aaaaaa'` is outside the field's allowed length. The global report still keeps both witnesses. Full worked example and limits: [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
 
 ## Scope a witness to real inputs
 
@@ -172,6 +195,7 @@ python -m witness PATTERN1 PATTERN2 [options]
 | Option | Meaning |
 |---|---|
 | `--json` | Emit one machine-readable JSON result on stdout |
+| `--directions` | Also report shortest `OLD_ONLY` and `NEW_ONLY` witnesses (pattern 1 = old, pattern 2 = new) |
 | `--printable` | Also find the shortest distinguishing witness made only of printable ASCII (`0x20`–`0x7E`) |
 | `--within PATTERN` | Also find the shortest distinguishing witness accepted by this scope pattern (same fragment) |
 | `--max-nfa-states N` | Override per-pattern NFA state budget (default 4096) |
@@ -190,7 +214,7 @@ python -m witness PATTERN1 PATTERN2 [options]
 
 For `DIFFERENT`, plain output prints the Python-style escaped bytes (`b'...'`, with non-printable bytes as `\xHH`), the hex bytes, and which pattern accepts it. JSON `witness` fields are `repr`, `hex`, `length`, and `accepted_by` (`"first"` or `"second"`).
 
-Options may be placed before or after the patterns. Positional patterns that begin with `-` (for example `-a` or `-h`) are recognised as patterns. A pattern that is an option name or option assignment (`--json`, `--help`, `--version`, `--printable`, `--within`, `--within=PATTERN`, `--max-*`, or `--max-*=VALUE`) needs an explicit terminator, for example:
+Options may be placed before or after the patterns. Positional patterns that begin with `-` (for example `-a` or `-h`) are recognised as patterns. A pattern that is an option name or option assignment (`--json`, `--directions`, `--help`, `--version`, `--printable`, `--within`, `--within=PATTERN`, `--max-*`, or `--max-*=VALUE`) needs an explicit terminator, for example:
 
 ```bash
 python -m witness --json -- --json "\-\-json"
@@ -239,19 +263,21 @@ Code map:
 | [`witness/limits.py`](witness/limits.py) | Deterministic budget defaults |
 | [`witness/errors.py`](witness/errors.py) | Typed errors and internal invariant failure |
 | [`docs/SPEC.md`](docs/SPEC.md) | Normative contract |
+| [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md) | Worked range-boundary migration report (illustrative) |
+| [`docs/RELATED_WORK.md`](docs/RELATED_WORK.md) | Prior tools and what Witness does / does not claim |
 | [`tools/demo.py`](tools/demo.py) | Guided runnable tour with output checks |
 | [`tools/make_demo_gif.py`](tools/make_demo_gif.py) | Optional Pillow-based rendering of the real CLI output to the GIF above |
 | [`tools/check_claims.py`](tools/check_claims.py) | Fails if README, claims ledger and verification record disagree on headline metrics; includes a stale-number self-test |
 
 ## How we tried to break it
 
-Current suite: **86 tests**, run with one command:
+Current suite: **99 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-20 on Windows / Python 3.12.9: **86 tests, OK in 32.522s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **99 tests, OK in 37.719s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -260,9 +286,10 @@ Measured on 2026-12-20 on Windows / Python 3.12.9: **86 tests, OK in 32.522s**.
 - **Resource boundaries:** NFA/DFA/product/work/repeat/depth limits; budget override tests; zero/negative public API budgets; no cap exhaustion turns into `EQUIVALENT`.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **15** plausible mutations across parser, engine, scope search and CLI, and runs the full suite. A red result counts only with a completed `Ran 86 tests` and `FAILED (` summary. **Baseline PASS; 15/15 mutants killed** (full run about six minutes on the development machine).
+- **Directional migration reports:** unit tests for `--directions` cover the range-change example (`b'aa'` old-only, `b'aaaaaa'` new-only), one-sided differences, scope filtering per direction, high-byte directions, empty-string/empty-language scopes, partial `UNDECIDED` when a budget ends after one direction is found, and replay wiring; CLI tests cover plain and JSON reports and scope-budget isolation.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **16** plausible mutations across parser, engine, scope/direction search and CLI, and runs the full suite. A red result counts only with a completed `Ran 99 tests` and `FAILED (` summary. **Baseline PASS; 16/16 mutants killed** (full run about ten minutes on the development machine).
 - **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `10b1002`, 86 tests) passed all six jobs, including the metrics consistency check.
-- **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-test/9-mutant values and requires rejection. CI runs the check.
+- **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-, 71-, and 9-mutant values plus a mixed current/stale paragraph and requires rejection. CI runs the check.
 
 Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
@@ -271,6 +298,7 @@ Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the 
 - Only the documented fragment; not a Python/PCRE-compatible engine.
 - Full-match only; no search, anchors or flags.
 - Hard regular instances may return `UNDECIDED` at the default caps. Raising caps can use much more memory/time; the tool will still stop at the new cap.
+- `--within` is only as accurate as the scope regex supplied by the developer; Witness does not discover a form's or API's real input constraints.
 - `EQUIVALENT` is proven by exhaustive search of the finite reachable product under the implementation; it is not a formally verified Coq/Lean proof. Independent brute-force/Python-re tests and planted-defect checks support the implementation.
 - Witness is a developer diagnostic, not a security guarantee. Passing it does not make a codebase secure.
 
@@ -282,6 +310,7 @@ Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the 
 - **Deterministic caps, no wall-clock timeouts.** A result is reproducible. When proof cannot fit the stated budget, say `UNDECIDED`.
 - **No silent guessing on unsupported syntax.** Reject anchors, lookaround, etc. explicitly instead of assigning them a different meaning.
 - **Separate-algorithm witness replay.** Every `DIFFERENT` is checked via a second membership path over the same compiled NFA before display; Python-re differential tests cover the parser/semantic boundary.
+- **Both directions of a migration.** `--directions` reports the shortest old-only and new-only witnesses independently; `--within` filters each direction to the declared input domain.
 
 ## How AI tools were used
 

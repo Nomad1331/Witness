@@ -88,7 +88,16 @@ def check_metrics(texts: dict[str, str], tests: int, mutants: int) -> list[str]:
     )
 
     for label, text in (("README", readme), ("CLAIMS", claims), ("VERIFICATION", verification)):
-        for stale in (r"\b58 tests\b", r"\b64 tests\b", r"\b9/9\b", r"\b12/12\b"):
+        for stale in (
+            r"\b58 tests\b",
+            r"\b64 tests\b",
+            r"\b71 tests\b",
+            r"\b9/9\b",
+            r"\b12/12\b",
+            r"\b14/14\b",
+            r"\b14 planted\b",
+            r"\b14 mutants\b",
+        ):
             if re.search(stale, text) is not None:
                 errors.append(f"{label}: stale metric matches {stale}")
     return errors
@@ -124,13 +133,42 @@ def self_test(tests: int, mutants: int) -> int:
         print("SELF-TEST FAIL: stale 9-mutant CLAIMS entry was not rejected")
         return 1
     mutated = dict(base)
+    mutated["README.md"] = mutated["README.md"].replace(
+        f"Current suite: **{tests} tests**", "Current suite: **71 tests**", 1
+    )
+    if not check_metrics(mutated, tests, mutants):
+        print("SELF-TEST FAIL: stale 71-test README was not rejected")
+        return 1
+    mutated = dict(base)
+    mutated["docs/CLAIMS.md"] = mutated["docs/CLAIMS.md"].replace(
+        f"{mutants} planted defects", "14 planted defects", 1
+    )
+    if not check_metrics(mutated, tests, mutants):
+        print("SELF-TEST FAIL: stale 14-mutant CLAIMS entry was not rejected")
+        return 1
+    mutated = dict(base)
+    mutated["docs/VERIFICATION.md"] = mutated["docs/VERIFICATION.md"].replace(
+        f"SUMMARY: {mutants}/{mutants} mutants killed", "SUMMARY: 14/14 mutants killed", 1
+    )
+    if not check_metrics(mutated, tests, mutants):
+        print("SELF-TEST FAIL: stale 14/14 VERIFICATION summary was not rejected")
+        return 1
+    mutated = dict(base)
+    mutated["README.md"] = (
+        mutated["README.md"]
+        + "\nHistorical note: earlier version had 71 tests and 14/14 mutants killed.\n"
+    )
+    if not check_metrics(mutated, tests, mutants):
+        print("SELF-TEST FAIL: stale historical metrics coexisting with current headline were not rejected")
+        return 1
+    mutated = dict(base)
     mutated["docs/VERIFICATION.md"] = mutated["docs/VERIFICATION.md"].replace(
         f"SUMMARY: {mutants}/{mutants} mutants killed", "SUMMARY: 9/9 mutants killed", 1
     )
     if not check_metrics(mutated, tests, mutants):
         print("SELF-TEST FAIL: stale VERIFICATION summary was not rejected")
         return 1
-    print("SELF-TEST PASS: clean metrics accepted; three stale-metric plants rejected")
+    print("SELF-TEST PASS: clean metrics accepted; all stale-metric and coexistence plants rejected")
     return 0
 
 

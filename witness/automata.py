@@ -59,6 +59,23 @@ class ScopedSearch:
     reason: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class DirectionOutcome:
+    status: Literal["FOUND", "NONE", "UNDECIDED"]
+    witness: bytes | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionalSearch:
+    """Shortest old-only and new-only witnesses in one or two product searches."""
+
+    first_only: DirectionOutcome
+    second_only: DirectionOutcome
+    product_states: int = 0
+    transitions_checked: int = 0
+
+
 class _NFABuilder:
     def __init__(self, limits: Limits):
         self.limits = limits
@@ -573,3 +590,152 @@ def find_scoped_witness(
         )
     except ResourceLimit as error:
         return ScopedSearch("UNDECIDED", reason=error.resource)
+
+
+def _undecided_directions(reason: str) -> DirectionalSearch:
+    outcome = DirectionOutcome("UNDECIDED", reason=reason)
+    return DirectionalSearch(outcome, outcome)
+
+
+def find_directional_witnesses(
+    first_nfa: NFA,
+    second_nfa: NFA,
+    scope_nfa: NFA | None = None,
+    limits: Limits = DEFAULT_LIMITS,
+) -> DirectionalSearch:
+    """Find the shortest first-only and second-only witnesses independently.
+
+    With no scope this is a pair-product BFS. With a scope it is the triple
+    product used by scoped witnesses. The first discovery in BFS shortlex
+    order for each direction is that direction's answer. A direction may be
+    FOUND, NONE (after exhaustion), or UNDECIDED if a budget blocks it; the
+    other direction's result is preserved.
+    """
+
+    if limits.max_product_states < 1:
+        return _undecided_directions("product_states")
+    if limits.max_work_units < 1:
+        return _undecided_directions("work_units")
+
+    work = _WorkBudget(limits.max_work_units)
+    first_record: tuple[bytes, int, int, int] | None = None
+    second_record: tuple[bytes, int, int, int] | None = None
+    cap_reason: str | None = None
+    state_count = 0
+    transitions_checked = 0
+    first_dfa = second_dfa = scope_dfa = None
+    try:
+        first_dfa = _DFA(first_nfa, limits.max_dfa_states, work)
+        second_dfa = _DFA(second_nfa, limits.max_dfa_states, work)
+        if scope_nfa is not None:
+            scope_dfa = _DFA(scope_nfa, limits.max_dfa_states, work)
+        first_queue = [0]
+        second_queue = [0]
+        scope_queue = [0] if scope_dfa is not None else []
+        parents = [-1]
+        via = [0]
+        visited = {(0, 0, 0) if scope_dfa is not None else (0, 0): 0}
+        state_count = 1
+
+        def record_witness(
+            witness: bytes,
+            first_state: int,
+            second_state: int,
+            scope_state: int,
+        ) -> bool:
+            nonlocal first_record, second_record
+            if scope_dfa is not None and not scope_dfa.accepting[scope_state]:
+                return False
+            first_accepts = first_dfa.accepting[first_state]
+            second_accepts = second_dfa.accepting[second_state]
+            if first_accepts and not second_accepts and first_record is None:
+                first_record = (witness, first_state, second_state, scope_state)
+            elif second_accepts and not first_accepts and second_record is None:
+                second_record = (witness, first_state, second_state, scope_state)
+            return first_record is not None and second_record is not None
+
+        record_witness(b"", 0, 0, 0)
+        index = 0
+        while index < len(first_queue) and not (first_record and second_record):
+            first_state = first_queue[index]
+            second_state = second_queue[index]
+            first_row = first_dfa.ensure_transitions(first_state)
+            second_row = second_dfa.ensure_transitions(second_state)
+            scope_row = (
+                scope_dfa.ensure_transitions(scope_queue[index])
+                if scope_dfa is not None
+                else None
+            )
+            for byte in range(256):
+                next_first = first_row[byte]
+                next_second = second_row[byte]
+                next_scope = scope_row[byte] if scope_row is not None else 0
+                transitions_checked += 1
+                if scope_dfa is None or scope_dfa.accepting[next_scope]:
+                    if first_dfa.accepting[next_first] != second_dfa.accepting[next_second]:
+                        path = bytearray((byte,))
+                        cursor = index
+                        while cursor != 0:
+                            path.append(via[cursor])
+                            cursor = parents[cursor]
+                        path.reverse()
+                        if record_witness(bytes(path), next_first, next_second, next_scope):
+                            break
+                key = (
+                    (next_first, next_second, next_scope)
+                    if scope_dfa is not None
+                    else (next_first, next_second)
+                )
+                if key in visited:
+                    continue
+                if len(first_queue) >= limits.max_product_states:
+                    raise ResourceLimit(
+                        f"directional product-state budget exceeded ({limits.max_product_states})",
+                        resource="product_states",
+                    )
+                visited[key] = len(first_queue)
+                first_queue.append(next_first)
+                second_queue.append(next_second)
+                if scope_dfa is not None:
+                    scope_queue.append(next_scope)
+                parents.append(index)
+                via.append(byte)
+                state_count = len(first_queue)
+            index += 1
+    except ResourceLimit as error:
+        cap_reason = error.resource
+
+    def outcome(
+        record: tuple[bytes, int, int, int] | None,
+        expected_side: Literal["first", "second"],
+    ) -> DirectionOutcome:
+        if record is not None:
+            witness, first_state, second_state, scope_state = record
+            try:
+                if scope_dfa is not None:
+                    actual = _verify_scoped_witness(
+                        first_nfa, second_nfa, scope_nfa,
+                        first_dfa, second_dfa, scope_dfa,
+                        first_state, second_state, scope_state, witness, work,
+                    )
+                else:
+                    actual = _verify_witness(
+                        first_nfa, second_nfa,
+                        first_dfa, second_dfa,
+                        first_state, second_state, witness, work,
+                    )
+            except ResourceLimit as error:
+                return DirectionOutcome("UNDECIDED", reason=error.resource)
+            if actual != expected_side:
+                raise InternalInvariantError("directional witness has the wrong accepting side")
+            return DirectionOutcome("FOUND", witness)
+        if cap_reason is not None:
+            return DirectionOutcome("UNDECIDED", reason=cap_reason)
+        return DirectionOutcome("NONE")
+
+    return DirectionalSearch(
+        outcome(first_record, "first"),
+        outcome(second_record, "second"),
+        product_states=state_count,
+        transitions_checked=transitions_checked,
+    )

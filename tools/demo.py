@@ -57,6 +57,17 @@ CASES = (
         3,
         ["UNDECIDED", "No equivalence claim is made"],
     ),
+    (
+        "A migration that both narrows and widens",
+        ["--directions", "[a-z]{2,5}", "[a-z]{3,6}"],
+        1,
+        [
+            "DIFFERENT",
+            "Directions (pattern 1 = old, pattern 2 = new)",
+            "OLD_ONLY (pattern 1 accepts, pattern 2 rejects): b'aa' (2 bytes)",
+            "NEW_ONLY (pattern 2 accepts, pattern 1 rejects): b'aaaaaa' (6 bytes)",
+        ],
+    ),
 )
 
 

@@ -27,7 +27,7 @@ class CliContractTests(unittest.TestCase):
     def test_version_and_help(self):
         version = run_cli("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("witness 1.1.0", version.stdout)
+        self.assertIn("witness 1.2.0", version.stdout)
         help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("Exit status", help_result.stdout)
@@ -281,6 +281,58 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(payload["scope"]["status"], "FOUND")
         self.assertEqual(payload["scope"]["witness"]["hex"], "")
         self.assertEqual(payload["scope"]["witness"]["accepted_by"], "first")
+
+    def test_directions_plain_report_reports_old_only_and_new_only(self):
+        result = run_cli("--directions", "[a-z]{2,5}", "[a-z]{3,6}")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Directions (pattern 1 = old, pattern 2 = new)", result.stdout)
+        self.assertIn("OLD_ONLY (pattern 1 accepts, pattern 2 rejects): b'aa' (2 bytes)", result.stdout)
+        self.assertIn(
+            "NEW_ONLY (pattern 2 accepts, pattern 1 rejects): b'aaaaaa' (6 bytes)",
+            result.stdout,
+        )
+        self.assertIn("Shortest witness: b'aa'", result.stdout)
+
+    def test_directions_json_with_scope(self):
+        result = run_cli(
+            "--json", "--directions", "--within", "[a-z]{2,5}",
+            "[a-z]{2,5}", "[a-z]{3,6}",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["directions"]["first_only"]["status"], "FOUND")
+        self.assertEqual(payload["directions"]["first_only"]["witness"]["hex"], "6161")
+        self.assertEqual(payload["directions"]["second_only"]["status"], "FOUND")
+        self.assertEqual(
+            payload["directions"]["second_only"]["witness"]["hex"], "616161616161"
+        )
+        self.assertEqual(payload["scope"]["directions"]["first_only"]["status"], "FOUND")
+        self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "NONE")
+        self.assertEqual(payload["scope"]["witness"]["hex"], "6161")
+
+    def test_directions_equivalent_reports_two_none_outcomes(self):
+        result = run_cli("--json", "--directions", "a|b", "[ab]")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "EQUIVALENT")
+        self.assertEqual(payload["directions"]["first_only"]["status"], "NONE")
+        self.assertEqual(payload["directions"]["second_only"]["status"], "NONE")
+
+    def test_directions_with_scope_budget_failure_keeps_global_directions(self):
+        result = run_cli(
+            "--json", "--directions", "--max-nfa-states", "5",
+            "--within", "a{10}", "a", "b",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "DIFFERENT")
+        self.assertEqual(payload["directions"]["first_only"]["status"], "FOUND")
+        self.assertEqual(payload["directions"]["first_only"]["witness"]["hex"], "61")
+        self.assertEqual(payload["directions"]["second_only"]["status"], "FOUND")
+        self.assertEqual(payload["directions"]["second_only"]["witness"]["hex"], "62")
+        self.assertEqual(payload["scope"]["status"], "UNDECIDED")
+        self.assertEqual(payload["scope"]["directions"]["first_only"]["status"], "UNDECIDED")
+        self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "UNDECIDED")
 
 
 if __name__ == "__main__":

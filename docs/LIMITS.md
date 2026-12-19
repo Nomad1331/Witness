@@ -69,6 +69,12 @@ per-call limits. A scoped `NONE` is a claim only about inputs accepted by the
 scope; it does not change a global `DIFFERENT` verdict. Scope outcomes do not
 change the exit code.
 
+`--directions` likewise runs its own search with a fresh work budget: pairs
+for the global report, triples if a scope is also given. A direction that is
+not settled before a product/work/DFA cap is reported `UNDECIDED` with the
+resource that stopped it; a direction already found is preserved. Directional
+outcomes are additional information and do not change the global exit code.
+
 ## What `EQUIVALENT` means
 
 With the given budgets, every reachable product pair of deterministic subset

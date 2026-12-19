@@ -71,8 +71,8 @@ MUTATIONS = (
     Mutation(
         "diff_acceptance_check_removed",
         "witness/automata.py",
-        "            if first_dfa.accepting[next_first] != second_dfa.accepting[next_second]:",
-        "            if False:",
+        "            transitions_checked += 1\n            if first_dfa.accepting[next_first] != second_dfa.accepting[next_second]:\n                path = bytearray((byte,))",
+        "            transitions_checked += 1\n            if False:\n                path = bytearray((byte,))",
     ),
     Mutation(
         "newline_escape_decodes_to_vertical_tab",
@@ -121,6 +121,12 @@ MUTATIONS = (
         "witness/automata.py",
         "                    scope_dfa.accepting[next_scope]\n                    and first_dfa.accepting[next_first] != second_dfa.accepting[next_second]",
         "                    first_dfa.accepting[next_first] != second_dfa.accepting[next_second]",
+    ),
+    Mutation(
+        "new_only_direction_ignored",
+        "witness/automata.py",
+        "            elif second_accepts and not first_accepts and second_record is None:",
+        "            elif False and second_accepts and not first_accepts and second_record is None:",
     ),
 )
 

@@ -47,6 +47,7 @@ CASES = (
     Case("THE REPAIR", ("(?:[a-z]+-)*[a-z]+", "[a-z]+(?:-[a-z]+)*")),
     Case("NOT JUST VISIBLE TEXT", ("a\\*", "a.")),
     Case("SCOPE IT TO REAL INPUTS", ("a\\*", "a."), flags=("--printable",)),
+    Case("WHAT THE MIGRATION CHANGED", ("[a-z]{2,5}", "[a-z]{3,6}"), flags=("--directions",)),
     Case("IT KNOWS WHEN TO STOP", ("(a|b)*a[ab]{15}", "(a|b)*a[ab]{16}")),
 )
 
@@ -116,7 +117,7 @@ def title_card() -> Image.Image:
     image = gradient()
     draw = ImageDraw.Draw(image)
     draw.text((70, 112), "WITNESS", font=F_TITLE, fill=TEXT)
-    draw.text((74, 214), "regex difference oracle", font=F_TAG, fill=GOLD)
+    draw.text((74, 214), "validator migration safety report", font=F_TAG, fill=GOLD)
     draw_wrapped(
         draw,
         (74, 276),
@@ -138,7 +139,7 @@ def base_terminal(index: int) -> Image.Image:
     draw.rectangle((0, 0, W, 58), fill=PANEL)
     draw.line((0, 58, W, 58), fill=BORDER, width=2)
     draw.text((34, 18), "WITNESS", font=font(20, True), fill=GOLD)
-    draw.text((150, 21), "regex difference oracle", font=F_SMALL, fill=MUTED)
+    draw.text((150, 21), "validator migration safety report", font=F_SMALL, fill=MUTED)
     draw.text((690, 21), "Code Olympics Winter 2026", font=F_SMALL, fill=MUTED)
     draw.text(
         (44, 82),
