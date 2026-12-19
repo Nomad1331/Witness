@@ -254,6 +254,34 @@ class CliContractTests(unittest.TestCase):
         self.assertIn("Scope: within '--bad'", result.stdout)
         self.assertIn("No distinguishing input exists inside this scope", result.stdout)
 
+    def test_scope_budget_failure_does_not_override_global_verdict(self):
+        # A scope pattern that exceeds NFA budget must not turn a global
+        # EQUIVALENT/DIFFERENT into global UNDECIDED or change its exit code.
+        equal = run_cli("--max-nfa-states", "5", "--within", "a{10}", "a", "a")
+        self.assertEqual(equal.returncode, 0)
+        self.assertIn("EQUIVALENT", equal.stdout)
+        different = run_cli(
+            "--json", "--max-nfa-states", "5", "--within", "a{10}", "a", "b"
+        )
+        self.assertEqual(different.returncode, 1)
+        payload = json.loads(different.stdout)
+        self.assertEqual(payload["status"], "DIFFERENT")
+        self.assertEqual(payload["witness"]["hex"], "61")
+        self.assertEqual(payload["scope"]["status"], "UNDECIDED")
+        self.assertEqual(payload["scope"]["resource"], "nfa_states")
+
+    def test_empty_scope_and_equals_form(self):
+        # `--within=` is an explicit empty-string scope pattern, which accepts
+        # only the empty input. It must work without being read as an option.
+        empty_scope = run_cli("--json", "--within=", "a?", "a")
+        self.assertEqual(empty_scope.returncode, 1)
+        payload = json.loads(empty_scope.stdout)
+        self.assertEqual(payload["status"], "DIFFERENT")
+        self.assertEqual(payload["witness"]["hex"], "")
+        self.assertEqual(payload["scope"]["status"], "FOUND")
+        self.assertEqual(payload["scope"]["witness"]["hex"], "")
+        self.assertEqual(payload["scope"]["witness"]["accepted_by"], "first")
+
 
 if __name__ == "__main__":
     unittest.main()

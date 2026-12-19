@@ -73,6 +73,11 @@ class ScopedWitnessTests(unittest.TestCase):
         self.assertEqual(result.status, "UNDECIDED")
         self.assertEqual(result.reason, "work_units")
 
+    def test_scope_search_returns_undecided_on_dfa_budget(self):
+        result = self._scoped("a", "b", "[0-9]+", Limits(max_dfa_states=0))
+        self.assertEqual(result.status, "UNDECIDED")
+        self.assertEqual(result.reason, "dfa_states")
+
     def test_scoped_witness_replay_is_wired(self):
         from witness import automata
 

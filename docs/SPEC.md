@@ -129,20 +129,23 @@ defaults are exported from `witness.limits` and can be overridden per run:
 | pattern length | 4096 characters | parser input per pattern |
 | group nesting | 128 | parser recursion depth |
 | NFA states | 4096 | states built for one compiled pattern |
-| DFA subset states | 20000 | distinct deterministic states discovered per pattern |
-| product states | 20000 | reachable pairs explored by the joint BFS |
-| work units | 500000 | shared deterministic NFA-subset work across both DFAs |
+| DFA subset states | 20000 | distinct deterministic states discovered per compiled pattern |
+| product states | 20000 | reachable pairs globally; triples in scoped search |
+| work units | 500000 | per search; global uses two DFAs, scoped uses three |
 | decimal repeat count | 6 significant digits | accepted before resource refusal |
 
 Crossing a parse-related limit (pattern too long, excessive nesting or a
 repeat count above the decimal cap) is an `UNDECIDED` resource result, not an
-`INVALID` pattern. Crossing an NFA, DFA, product or work-unit budget is also
-`UNDECIDED`. The work-unit counter charges each NFA state inspected while
-building a deterministic transition row plus each byte-label bit processed in
-that row, across both patterns, and each active NFA state inspected in the
-two membership-replay simulations of a candidate witness. A `Limits` value
-below 1 for a DFA, product or work budget is refused as that same resource
-result rather than accepted.
+`INVALID` pattern. For the global search, crossing an NFA, DFA, product or
+work-unit budget is also `UNDECIDED`. The work-unit counter for that search
+charges each NFA state inspected while building a deterministic transition
+row plus each byte-label bit processed in that row, across the two patterns,
+and each active NFA state inspected in the two membership-replay simulations
+of a candidate witness. A `Limits` value below 1 for a DFA, product or work
+budget is refused as that same resource result rather than accepted. Scoped
+search adds its own DFA and triple BFS under the same per-search defaults;
+its outcomes and budgets are specified in §7 and cannot change the global
+verdict or exit code.
 
 Two parser safety ceilings remain fixed even if a custom `Limits` object asks
 for more: group nesting is capped at 128 (Python's finite call stack) and a

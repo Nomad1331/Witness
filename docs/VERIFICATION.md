@@ -11,14 +11,15 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 83 tests in 33.806s
+Ran 86 tests in 32.522s
 OK
 ```
 
-An anonymous clean clone of public commit `5b3bd47` independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 71 tests in 30.209s` /
+An anonymous clean clone of public commit `cbef552` (branch
+`feature/scoped-witnesses`) independently ran
+`python -m unittest discover -s tests -t . -q` → `Ran 83 tests in 38.212s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
-`tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.0.1.
+`tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.1.0.
 
 The suite contains:
 
@@ -34,35 +35,35 @@ The suite contains:
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 83.
+machine-dependent; the completed test count at this record is 86.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (31.77s, 83 tests)
-01 dot_only_matches_NUL: KILLED (33.80s; FAILED (failures=468))
-02 required_repeat_copies_dropped: KILLED (30.52s; FAILED (failures=240))
-03 optional_repeat_copies_dropped: KILLED (27.84s; FAILED (failures=122))
-04 witness_path_not_reversed: KILLED (32.55s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (34.18s; FAILED (failures=51, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (33.38s; FAILED (failures=18))
-07 diff_acceptance_check_removed: KILLED (32.90s; FAILED (failures=159))
-08 newline_escape_decodes_to_vertical_tab: KILLED (32.98s; FAILED (failures=112))
-09 start_epsilon_closure_omitted: KILLED (22.39s; FAILED (failures=1302, errors=1))
-10 negated_class_ignores_negation: KILLED (33.95s; FAILED (failures=207))
-11 reversed_class_range_accepted: KILLED (33.67s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (31.96s; FAILED (failures=11))
-13 highest_byte_dfa_transition_dropped: KILLED (33.48s; FAILED (failures=2))
-14 witness_replay_work_uncharged: KILLED (31.84s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (32.27s; FAILED (failures=3, errors=4))
-SUMMARY: 15/15 mutants killed; ALL GOOD; 509.9s
+CONTROL baseline: PASS (34.15s, 86 tests)
+01 dot_only_matches_NUL: KILLED (33.40s; FAILED (failures=468))
+02 required_repeat_copies_dropped: KILLED (33.28s; FAILED (failures=241))
+03 optional_repeat_copies_dropped: KILLED (30.35s; FAILED (failures=122))
+04 witness_path_not_reversed: KILLED (31.66s; FAILED (failures=4, errors=35))
+05 empty_string_difference_never_checked: KILLED (34.61s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (34.66s; FAILED (failures=18))
+07 diff_acceptance_check_removed: KILLED (32.63s; FAILED (failures=160))
+08 newline_escape_decodes_to_vertical_tab: KILLED (35.26s; FAILED (failures=112))
+09 start_epsilon_closure_omitted: KILLED (23.53s; FAILED (failures=1303, errors=1))
+10 negated_class_ignores_negation: KILLED (33.94s; FAILED (failures=207))
+11 reversed_class_range_accepted: KILLED (33.79s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (31.39s; FAILED (failures=13))
+13 highest_byte_dfa_transition_dropped: KILLED (34.37s; FAILED (failures=2))
+14 witness_replay_work_uncharged: KILLED (34.53s; FAILED (failures=1))
+15 scope_acceptance_ignored: KILLED (31.97s; FAILED (failures=3, errors=4))
+SUMMARY: 15/15 mutants killed; ALL GOOD; 523.8s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 83 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 86 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -139,6 +140,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50518555164` on final code-bearing commit `5b3bd47`: **all 6 jobs
+Run `50540860024` on final code-bearing commit `cbef552`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.

@@ -42,13 +42,15 @@ A raw `-` in a class is only a range operator; use `\-` for a literal hyphen.
 | Product pairs explored | 20000 | `--max-product-states` |
 | Shared NFA-subset work units | 500000 | `--max-work-units` |
 
-These are deterministic work counters, not wall-clock timeouts. Reaching any
-of them returns `UNDECIDED` with exit code 3. No cap exhaustion can be
-converted into `EQUIVALENT`. The work-unit counter charges each NFA state
-inspected while building a deterministic row plus each byte-label bit
-processed in that row, across both patterns, and each active NFA state
-inspected during the two witness-replay simulations. It bounds subset work
-even when the state counts alone would not.
+These are deterministic work counters, not wall-clock timeouts. For the
+global search, reaching any of them returns `UNDECIDED` with exit code 3. No
+cap exhaustion can be converted into `EQUIVALENT`. The work-unit counter
+charges each NFA state inspected while building a deterministic row plus
+each byte-label bit processed in that row, across both patterns, and each
+active NFA state inspected during the two membership-replay simulations. It
+bounds subset work even when the state counts alone would not. A scoped
+search uses a third DFA and triple BFS with its own fresh work budget; its
+outcomes do not change the global exit code.
 
 Raising a cap can be useful on a hard instance, but may cost time and memory.
 The result is always relative to the stated caps. A proof of equality is a
@@ -115,9 +117,9 @@ for such patterns, not a crash. There is no wall-clock-dependent verdict.
 
 - Python 3.10 or newer is required by the language features used.
 - Developed and measured on Python 3.12.9 on Windows; the code uses only
-  platform-independent stdlib modules. GitHub Actions passed the documented
+  platform-independent stdlib modules. GitHub Actions passes the documented
   test command for Ubuntu and Windows × Python 3.10, 3.12 and 3.14 on the
-  first code-bearing run (commit `4710245`); other platforms are untested.
+  latest code-bearing commit; other platforms are untested.
 - No network access, accounts, paid APIs, environment variables or secrets
   are used by Witness.
 

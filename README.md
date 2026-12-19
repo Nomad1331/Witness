@@ -211,7 +211,7 @@ Resource budgets are deterministic counters, not wall-clock timeouts, so a verdi
 | shared NFA-subset work units | 500000 |
 | significant digits in a repeat count | 6 |
 
-If a budget is reached, Witness returns `UNDECIDED` (exit 3) and says why. It never converts exhaustion into `EQUIVALENT`. A user can raise a state or work budget with a CLI flag when they want to spend more memory/time on a hard instance. The shared work-unit counter charges NFA states inspected while building deterministic rows plus label bits processed, and also each active NFA state inspected during the two witness-replay simulations; it prevents a pattern that stays under the state counts from spending unbounded time in subset transitions.
+For the global search, if a budget is reached, Witness returns `UNDECIDED` (exit 3) and says why. It never converts exhaustion into `EQUIVALENT`. A user can raise a state or work budget with a CLI flag when they want to spend more memory/time on a hard instance. The shared work-unit counter charges NFA states inspected while building deterministic rows plus label bits processed, and also each active NFA state inspected during the two membership-replay simulations of the global witness; it prevents a pattern that stays under the state counts from spending unbounded time in subset transitions. A scoped search adds a third compiled pattern and a fresh work budget; its `FOUND`/`NONE`/`UNDECIDED` outcome never changes the global exit code.
 
 `DIFFERENT` is not trusted just because the search says so: before returning, the path is replayed through a separate NFA membership simulator for both original patterns. That simulator uses a different membership algorithm over the same compiled NFA, so it catches search/path bugs rather than parser/compiler bugs; differential tests against Python bytes `re` are the independent semantic oracle. An internal disagreement raises `InternalInvariantError` rather than a verdict.
 
@@ -245,13 +245,13 @@ Code map:
 
 ## How we tried to break it
 
-Current suite: **83 tests**, run with one command:
+Current suite: **86 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-20 on Windows / Python 3.12.9: **83 tests, OK in 33.806s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **86 tests, OK in 32.522s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -260,8 +260,8 @@ Measured on 2026-12-20 on Windows / Python 3.12.9: **83 tests, OK in 33.806s**.
 - **Resource boundaries:** NFA/DFA/product/work/repeat/depth limits; budget override tests; zero/negative public API budgets; no cap exhaustion turns into `EQUIVALENT`.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **15** plausible mutations across parser, engine, scope search and CLI, and runs the full suite. A red result counts only with a completed `Ran 83 tests` and `FAILED (` summary. **Baseline PASS; 15/15 mutants killed** (full run about six minutes on the development machine).
-- **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `5b3bd47`, 71 tests) passed all six jobs, including the metrics consistency check.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **15** plausible mutations across parser, engine, scope search and CLI, and runs the full suite. A red result counts only with a completed `Ran 86 tests` and `FAILED (` summary. **Baseline PASS; 15/15 mutants killed** (full run about six minutes on the development machine).
+- **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `cbef552`, 83 tests) passed all six jobs, including the metrics consistency check.
 - **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-test/9-mutant values and requires rejection. CI runs the check.
 
 Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).

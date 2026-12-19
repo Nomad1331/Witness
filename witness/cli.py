@@ -234,6 +234,20 @@ def _json_pattern_error(error: PatternError, side: str) -> dict:
     }
 
 
+def _emit_pattern_error(error: PatternError, side: str, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(_json_pattern_error(error, side), sort_keys=True))
+        return
+    if side == "scope":
+        where = " in scope pattern"
+    else:
+        display_side = "1" if side == "first" else "2"
+        where = f" in pattern {display_side}"
+    if error.column is not None:
+        where += f" at column {error.column}"
+    print(f"{error.code}{where}: {error.message}", file=sys.stderr)
+
+
 def _scope_label(kind: str, pattern: str) -> str:
     if kind == "printable":
         return "printable ASCII 0x20-0x7E"
@@ -326,27 +340,11 @@ def main(argv: list[str] | None = None) -> int:
             compiled_side = "first" if index == 0 else "second"
             # Compile here so a pattern error can name the side before comparison.
             compiled.append(compile_pattern(pattern, limits))
-        scope_nfa = None
-        if scope_pattern is not None:
-            compiled_side = "scope"
-            scope_nfa = compile_pattern(scope_pattern, limits)
         compiled_side = None
         result = compare_compiled(compiled[0], compiled[1], limits)
-        if scope_nfa is not None and result.status == "DIFFERENT":
-            scoped = find_scoped_witness(compiled[0], compiled[1], scope_nfa, limits)
     except PatternError as error:
         side = compiled_side or "first"
-        if args.json:
-            print(json.dumps(_json_pattern_error(error, side), sort_keys=True))
-        else:
-            if side == "scope":
-                where = " in scope pattern"
-            else:
-                display_side = "1" if side == "first" else "2"
-                where = f" in pattern {display_side}"
-            if error.column is not None:
-                where += f" at column {error.column}"
-            print(f"{error.code}{where}: {error.message}", file=sys.stderr)
+        _emit_pattern_error(error, side, args.json)
         return 2
     except ResourceLimit as error:
         if args.json:
@@ -371,6 +369,42 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
         return 4
+
+    # Scope compilation happens only after the global verdict is established.
+    # A scope budget issue must not change that verdict or its exit code.
+    if scope_pattern is not None and result.status == "DIFFERENT":
+        try:
+            scope_nfa = compile_pattern(scope_pattern, limits)
+        except PatternError as error:
+            _emit_pattern_error(error, "scope", args.json)
+            return 2
+        except ResourceLimit as error:
+            scoped = ScopedSearch("UNDECIDED", reason=error.resource)
+        except InternalInvariantError as error:
+            if args.json:
+                print(json.dumps({"status": "INTERNAL_ERROR", "message": error.message}, sort_keys=True))
+            else:
+                print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
+            return 4
+        else:
+            try:
+                scoped = find_scoped_witness(compiled[0], compiled[1], scope_nfa, limits)
+            except InternalInvariantError as error:
+                if args.json:
+                    print(json.dumps({"status": "INTERNAL_ERROR", "message": error.message}, sort_keys=True))
+                else:
+                    print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
+                return 4
+    elif scope_pattern is not None:
+        # Globally equivalent: no scope search is needed. Still reject a
+        # syntactically invalid scope pattern; a resource refusal is moot.
+        try:
+            compile_pattern(scope_pattern, limits)
+        except PatternError as error:
+            _emit_pattern_error(error, "scope", args.json)
+            return 2
+        except ResourceLimit:
+            pass
 
     if args.json:
         payload = _json_success(result)
