@@ -5,8 +5,8 @@ Measured dynamically:
   * number of mutants defined by tools/mutation_probe.py
 
 The last recorded mutation kill count is checked as total/total in the docs.
-This script does not re-run the five-minute mutation probe; CI runs it after
-the test suite and a human/agent records the probe result when mutants change.
+This script does not re-run the long mutation probe; CI runs it after the
+test suite and a human/agent records the probe result when mutants change.
 
 Usage:
     python tools/check_claims.py

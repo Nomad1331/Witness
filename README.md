@@ -93,7 +93,7 @@ Directions (pattern 1 = old, pattern 2 = new)
 
 The ordinary shortest witness `b'aa'` only shows the narrowing. `--directions` also gives `b'aaaaaa'`, the shortest input the new validator wrongly accepts. Each direction is the first discovery in BFS shortlex order for that direction.
 
-Add `--within "[a-z]{2,5}"` and the report becomes scope-aware: `OLD_ONLY b'aa'` is still found, while scoped `NEW_ONLY` is **NONE** because `b'aaaaaa'` is outside the field's allowed length. The global report still keeps both witnesses. Full worked example and limits: [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
+The product contract for this field allows lowercase names of length 2–6 (`[a-z]{2,6}`), a requirement independent of either regex. Adding `--within "[a-z]{2,6}"` keeps both scoped outcomes: `OLD_ONLY b'aa'` is the migration's unintended rejection of valid length-2 names, while `NEW_ONLY b'aaaaaa'` is the intended new length-6 capability. The global report still keeps both witnesses. Full worked example and limits: [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
 
 ## Scope a witness to real inputs
 
@@ -271,13 +271,13 @@ Code map:
 
 ## How we tried to break it
 
-Current suite: **99 tests**, run with one command:
+Current suite: **104 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-20 on Windows / Python 3.12.9: **99 tests, OK in 37.719s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **104 tests, OK in 40.098s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -287,7 +287,7 @@ Measured on 2026-12-20 on Windows / Python 3.12.9: **99 tests, OK in 37.719s**.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
 - **Directional migration reports:** unit tests for `--directions` cover the range-change example (`b'aa'` old-only, `b'aaaaaa'` new-only), one-sided differences, scope filtering per direction, high-byte directions, empty-string/empty-language scopes, partial `UNDECIDED` when a budget ends after one direction is found, and replay wiring; CLI tests cover plain and JSON reports and scope-budget isolation.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **16** plausible mutations across parser, engine, scope/direction search and CLI, and runs the full suite. A red result counts only with a completed `Ran 99 tests` and `FAILED (` summary. **Baseline PASS; 16/16 mutants killed** (full run about ten minutes on the development machine).
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **17** plausible mutations across parser, engine, scope/direction search and CLI, and runs the full suite. A red result counts only with a completed `Ran 104 tests` and `FAILED (` summary. **Baseline PASS; 17/17 mutants killed** (full run about twelve minutes on the development machine).
 - **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `10b1002`, 86 tests) passed all six jobs, including the metrics consistency check.
 - **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-, 71-, and 9-mutant values plus a mixed current/stale paragraph and requires rejection. CI runs the check.
 

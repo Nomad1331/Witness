@@ -40,8 +40,8 @@ Use --directions to report the shortest OLD_ONLY and NEW_ONLY witnesses
 
 Options may appear before or after the patterns. Patterns that begin with '-'
 are accepted; if a pattern is an option name or assignment (--json, --help,
---version, --printable, --within, --within=PATTERN, --max-* or --max-*=VALUE),
-put it after an explicit '--' terminator.
+--version, --directions, --printable, --within, --within=PATTERN, --max-* or
+--max-*=VALUE), put it after an explicit '--' terminator.
 """
 
 
@@ -333,7 +333,15 @@ def _emit_plain_directions(label: str, result: DirectionalSearch) -> None:
             print(f"  {title}: UNDECIDED ({outcome.reason}); no claim")
 
 
-def _scoped_from_directions(result: DirectionalSearch) -> ScopedSearch:
+def _scoped_from_directions(result: DirectionalSearch) -> ScopedSearch | None:
+    # If either direction is UNDECIDED, the found direction may not be the
+    # shortest scoped witness. Never synthesise a FOUND claim in that case;
+    # the caller falls back to an independent find_scoped_witness search.
+    if (
+        result.first_only.status == "UNDECIDED"
+        or result.second_only.status == "UNDECIDED"
+    ):
+        return None
     candidates: list[tuple[bytes, str]] = []
     if result.first_only.status == "FOUND":
         candidates.append((result.first_only.witness or b"", "first"))
@@ -348,13 +356,6 @@ def _scoped_from_directions(result: DirectionalSearch) -> ScopedSearch:
             product_states=result.product_states,
             transitions_checked=result.transitions_checked,
         )
-    reasons = [
-        outcome.reason
-        for outcome in (result.first_only, result.second_only)
-        if outcome.status == "UNDECIDED"
-    ]
-    if reasons:
-        return ScopedSearch("UNDECIDED", reason=reasons[0])
     return ScopedSearch(
         "NONE",
         product_states=result.product_states,
@@ -488,6 +489,10 @@ def main(argv: list[str] | None = None) -> int:
                         compiled[0], compiled[1], scope_nfa, limits
                     )
                     scoped = _scoped_from_directions(scoped_directions)
+                    if scoped is None:
+                        scoped = find_scoped_witness(
+                            compiled[0], compiled[1], scope_nfa, limits
+                        )
                 else:
                     scoped = find_scoped_witness(
                         compiled[0], compiled[1], scope_nfa, limits

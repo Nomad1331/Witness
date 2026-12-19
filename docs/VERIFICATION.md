@@ -11,7 +11,7 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 99 tests in 37.719s
+Ran 104 tests in 40.098s
 OK
 ```
 
@@ -36,36 +36,37 @@ The suite contains:
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 99.
+machine-dependent; the completed test count at this record is 104.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (40.40s, 99 tests)
-01 dot_only_matches_NUL: KILLED (38.70s; FAILED (failures=468))
-02 required_repeat_copies_dropped: KILLED (36.85s; FAILED (failures=249))
-03 optional_repeat_copies_dropped: KILLED (34.77s; FAILED (failures=126))
-04 witness_path_not_reversed: KILLED (38.65s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (39.83s; FAILED (failures=52, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (41.80s; FAILED (failures=19))
-07 diff_acceptance_check_removed: KILLED (38.75s; FAILED (failures=163))
-08 newline_escape_decodes_to_vertical_tab: KILLED (41.87s; FAILED (failures=112))
-09 start_epsilon_closure_omitted: KILLED (27.88s; FAILED (failures=1313, errors=1))
-10 negated_class_ignores_negation: KILLED (40.98s; FAILED (failures=208))
-11 reversed_class_range_accepted: KILLED (38.65s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (38.83s; FAILED (failures=16))
-13 highest_byte_dfa_transition_dropped: KILLED (39.90s; FAILED (failures=3))
-14 witness_replay_work_uncharged: KILLED (41.30s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (37.57s; FAILED (failures=3, errors=4))
-16 new_only_direction_ignored: KILLED (42.30s; FAILED (failures=7))
-SUMMARY: 16/16 mutants killed; ALL GOOD; 659.4s
+CONTROL baseline: PASS (43.58s, 104 tests)
+01 dot_only_matches_NUL: KILLED (40.90s; FAILED (failures=469))
+02 required_repeat_copies_dropped: KILLED (39.49s; FAILED (failures=253))
+03 optional_repeat_copies_dropped: KILLED (35.33s; FAILED (failures=129))
+04 witness_path_not_reversed: KILLED (41.81s; FAILED (failures=4, errors=35))
+05 empty_string_difference_never_checked: KILLED (41.74s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (43.18s; FAILED (failures=19))
+07 diff_acceptance_check_removed: KILLED (40.15s; FAILED (failures=164))
+08 newline_escape_decodes_to_vertical_tab: KILLED (43.62s; FAILED (failures=112))
+09 start_epsilon_closure_omitted: KILLED (30.21s; FAILED (failures=1317, errors=1))
+10 negated_class_ignores_negation: KILLED (44.47s; FAILED (failures=208))
+11 reversed_class_range_accepted: KILLED (42.08s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (40.69s; FAILED (failures=17))
+13 highest_byte_dfa_transition_dropped: KILLED (42.09s; FAILED (failures=3))
+14 witness_replay_work_uncharged: KILLED (42.97s; FAILED (failures=2))
+15 scope_acceptance_ignored: KILLED (40.64s; FAILED (failures=3, errors=4))
+16 new_only_direction_ignored: KILLED (43.24s; FAILED (failures=10))
+17 scoped_witness_synthesized_despite_undecided_direction: KILLED (40.60s; FAILED (failures=1))
+SUMMARY: 17/17 mutants killed; ALL GOOD; 737.2s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 99 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 104 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -115,6 +116,21 @@ changes are claimed here. Those changes were:
   `ValueError`, mutation baseline pinned to the README count, two more
   planted mutants, and a docs-metrics consistency checker with stale-number
   self-test.
+- scoped-witness audit fixes: scope compiled after the global verdict so a
+  scope budget cannot change exit code; only `ResourceLimit` is ignored when
+  validating a scope for a globally equivalent pair; regression tests for
+  scope NFA/DFA budget, empty scope, and scope replay; stale-budget wording
+  clarified.
+- directional-report audit fixes: when either direction is `UNDECIDED`, the
+  ordinary scoped witness is recomputed independently instead of synthesised
+  from the found direction (a replay-work cap had produced a non-minimal
+  "shortest" scoped witness); regression compares with/without
+  `--directions` under tight work budgets and a printable variant. Added
+  directional shortlex, discovery-order, reversed partial-budget, scope-gate
+  and scoped-replay tests. The docs claim checker now also plants the prior
+  71-test/14-mutant values and a mixed current/stale paragraph. The case
+  study was changed to an independently justified scope (`[a-z]{2,6}`) where
+  both directions remain reachable.
 
 ## 5. Reproduce
 
@@ -127,8 +143,8 @@ python tools/mutation_probe.py
 python -m witness --help
 ```
 
-`tools/mutation_probe.py` needs no external packages but takes roughly 5-6
-minutes because it runs the full suite once per mutant. The extra probes
+`tools/mutation_probe.py` needs no external packages but takes roughly ten to
+twelve minutes because it runs the full suite once per mutant. The extra probes
 described by reviewers were exploratory; they are not counted as repository
 test claims. Reproducible in-repo oracle claims are the fixed-seed tests in
 `tests/test_oracles.py`.

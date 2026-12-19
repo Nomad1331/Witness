@@ -334,6 +334,35 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(payload["scope"]["directions"]["first_only"]["status"], "UNDECIDED")
         self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "UNDECIDED")
 
+    def test_directions_keeps_scoped_witness_minimal_when_replay_is_undecided(self):
+        base = [
+            "--json", "--max-work-units", "50", "--within", "[ab]{1,3}",
+            "(?:ab*)?", "(a|b)",
+        ]
+        with_directions = run_cli("--directions", *base)
+        self.assertEqual(with_directions.returncode, 1)
+        payload = json.loads(with_directions.stdout)
+        self.assertEqual(payload["scope"]["status"], "FOUND")
+        self.assertEqual(payload["scope"]["witness"]["hex"], "62")
+        self.assertEqual(payload["scope"]["witness"]["accepted_by"], "second")
+        self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "UNDECIDED")
+
+        without = run_cli(*base)
+        plain_payload = json.loads(without.stdout)
+        self.assertEqual(plain_payload["scope"]["witness"]["hex"], "62")
+        self.assertEqual(
+            payload["scope"]["witness"], plain_payload["scope"]["witness"]
+        )
+
+        printable = run_cli(
+            "--json", "--directions", "--max-work-units", "225",
+            "--printable", "ab+", "(a|b)",
+        )
+        self.assertEqual(printable.returncode, 1)
+        printable_payload = json.loads(printable.stdout)
+        self.assertEqual(printable_payload["scope"]["witness"]["hex"], "61")
+        self.assertEqual(printable_payload["scope"]["witness"]["accepted_by"], "second")
+
 
 if __name__ == "__main__":
     unittest.main()

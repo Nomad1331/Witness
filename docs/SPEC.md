@@ -224,11 +224,12 @@ names so scripts can consume verdicts without parsing prose.
 
 Options may appear before or after the two positional patterns. A positional
 token that starts with `-` is treated as a pattern unless it exactly matches
-a supported option name or `--max-*[=VALUE]` form. Patterns that are exactly
-an option name (`--json`, `--help`, `--version`, `--max-*`) must follow an
-explicit `--` terminator. `--json` is guaranteed for pattern/result paths; an
-argparse usage error (for example a non-positive budget value) still prints
-plain usage and exits 2.
+a supported option name or option assignment. Patterns that are an option
+name or assignment (`--json`, `--directions`, `--help`, `--version`,
+`--printable`, `--within`, `--within=PATTERN`, `--max-*`, `--max-*=VALUE`)
+must follow an explicit `--` terminator. `--json` is guaranteed for
+pattern/result paths; an argparse usage error (for example a non-positive
+budget value) or `--help`/`--version` still prints plain usage and exits 0/2.
 
 ## 7. Scoped witness mode
 
@@ -297,6 +298,15 @@ change the global exit code. Directional BFS uses its own fresh work budget
 and `max_product_states` over its pairs or triples; its detailed statistics
 are in JSON `directions.product_states` and `directions.transitions_checked`
 (and `scope.directions.*` for scope).
+
+When the global result is `EQUIVALENT`, no scope directional search is run:
+both top-level directions are `NONE`, and a requested `scope` object contains
+only `kind`, `pattern`, and `status: "EQUIVALENT"` (no separate
+`scope.directions`). Global equivalence implies no difference in any scope.
+If one directional outcome reaches `UNDECIDED` before the other, the CLI does
+not derive the ordinary scoped witness from that incomplete directional
+report; it runs the independent scoped search so a displayed "Scoped
+shortest witness" cannot be shortened by the unresolved direction.
 
 JSON adds top-level `directions` when the flag is present:
 

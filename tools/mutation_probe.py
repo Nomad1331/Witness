@@ -128,6 +128,12 @@ MUTATIONS = (
         "            elif second_accepts and not first_accepts and second_record is None:",
         "            elif False and second_accepts and not first_accepts and second_record is None:",
     ),
+    Mutation(
+        "scoped_witness_synthesized_despite_undecided_direction",
+        "witness/cli.py",
+        "    if (\n        result.first_only.status == \"UNDECIDED\"\n        or result.second_only.status == \"UNDECIDED\"\n    ):\n        return None",
+        "    if False:\n        return None",
+    ),
 )
 
 

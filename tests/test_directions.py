@@ -40,6 +40,33 @@ class DirectionalWitnessTests(unittest.TestCase):
         self.assertEqual(reverse.second_only.status, "FOUND")
         self.assertEqual(reverse.second_only.witness, b"")
 
+    def test_first_only_uses_shortlex_tie_break(self):
+        result = self._directions("a.", "a[b-d]")
+        self.assertEqual(result.first_only.status, "FOUND")
+        self.assertEqual(result.first_only.witness, b"a\x00")
+        self.assertEqual(result.second_only.status, "NONE")
+
+    def test_second_only_can_be_discovered_before_first_only(self):
+        result = self._directions("[a-z]{3,6}", "[a-z]{2,5}")
+        self.assertEqual(result.first_only.status, "FOUND")
+        self.assertEqual(result.first_only.witness, b"aaaaaa")
+        self.assertEqual(result.second_only.status, "FOUND")
+        self.assertEqual(result.second_only.witness, b"aa")
+
+    def test_second_only_found_while_first_is_undecided(self):
+        result = self._directions("a+", "a*", limits=Limits(max_product_states=1))
+        self.assertEqual(result.second_only.status, "FOUND")
+        self.assertEqual(result.second_only.witness, b"")
+        self.assertEqual(result.first_only.status, "UNDECIDED")
+        self.assertEqual(result.first_only.reason, "product_states")
+
+    def test_start_state_respects_scope_acceptance(self):
+        # Empty string differs globally (a? accepts, a rejects) but the scope
+        # [a-z]+ rejects empty; the shared token "a" is accepted by both.
+        result = self._directions("a?", "a", "[a-z]+")
+        self.assertEqual(result.first_only.status, "NONE")
+        self.assertEqual(result.second_only.status, "NONE")
+
     def test_equivalent_patterns_have_no_directional_witnesses(self):
         result = self._directions("a|b", "[ab]")
         self.assertEqual(result.first_only.status, "NONE")
@@ -104,6 +131,12 @@ class DirectionalWitnessTests(unittest.TestCase):
             automata._simulate = lambda nfa, data, work=None: True
             with self.assertRaises(InternalInvariantError):
                 automata.find_directional_witnesses(first, second)
+            with self.assertRaises(InternalInvariantError):
+                automata.find_directional_witnesses(
+                    compile_pattern("a?"),
+                    compile_pattern("a"),
+                    compile_pattern("[a-z]*"),
+                )
         finally:
             automata._simulate = original
 
