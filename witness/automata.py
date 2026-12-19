@@ -1,0 +1,373 @@
+"""Thompson NFAs, deterministic subset search, and the public compare API."""
+
+from __future__ import annotations
+
+from array import array
+from dataclasses import dataclass
+from typing import Literal
+
+from .errors import InternalInvariantError, ResourceLimit
+from .limits import DEFAULT_LIMITS, Limits
+from .parser import (
+    ALL_BYTES,
+    Alternation,
+    CharSet,
+    Concat,
+    Empty,
+    Node,
+    Repeat,
+    parse,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class NFA:
+    eps: tuple[tuple[int, ...], ...]
+    trans: tuple[tuple[tuple[int, int], ...], ...]
+    start: int
+    accept: int
+    closures: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Stats:
+    product_states: int
+    transitions_checked: int
+    dfa_states_first: int
+    dfa_states_second: int
+    nfa_states_first: int
+    nfa_states_second: int
+
+
+@dataclass(frozen=True, slots=True)
+class Comparison:
+    status: Literal["EQUIVALENT", "DIFFERENT"]
+    witness: bytes | None = None
+    accepted_by: Literal["first", "second"] | None = None
+    stats: Stats | None = None
+
+
+class _NFABuilder:
+    def __init__(self, limits: Limits):
+        self.limits = limits
+        self.eps: list[list[int]] = []
+        self.trans: list[list[tuple[int, int]]] = []
+
+    def new_state(self) -> int:
+        if len(self.eps) >= self.limits.max_nfa_states:
+            raise ResourceLimit(
+                f"NFA state budget exceeded ({self.limits.max_nfa_states})",
+                resource="nfa_states",
+            )
+        self.eps.append([])
+        self.trans.append([])
+        return len(self.eps) - 1
+
+    def _epsilon_fragment(self) -> tuple[int, int]:
+        start = self.new_state()
+        end = self.new_state()
+        self.eps[start].append(end)
+        return start, end
+
+    def _compile(self, node: Node) -> tuple[int, int]:
+        if isinstance(node, Empty):
+            return self._epsilon_fragment()
+        if isinstance(node, CharSet):
+            start = self.new_state()
+            end = self.new_state()
+            self.trans[start].append((node.mask, end))
+            return start, end
+        if isinstance(node, Concat):
+            return self._chain([self._compile(part) for part in node.parts])
+        if isinstance(node, Alternation):
+            start = self.new_state()
+            end = self.new_state()
+            for part in node.parts:
+                part_start, part_end = self._compile(part)
+                self.eps[start].append(part_start)
+                self.eps[part_end].append(end)
+            return start, end
+        if isinstance(node, Repeat):
+            return self._compile_repeat(node)
+        raise InternalInvariantError(f"unknown AST node: {node!r}")
+
+    def _compile_repeat(self, node: Repeat) -> tuple[int, int]:
+        fragments: list[tuple[int, int]] = []
+        for _ in range(node.low):
+            fragments.append(self._compile(node.child))
+        if node.high is None:
+            fragments.append(self._star(node.child))
+        else:
+            for _ in range(node.high - node.low):
+                fragments.append(self._optional(node.child))
+        return self._chain(fragments)
+
+    def _chain(self, fragments: list[tuple[int, int]]) -> tuple[int, int]:
+        if not fragments:
+            return self._epsilon_fragment()
+        start, end = fragments[0]
+        for next_start, next_end in fragments[1:]:
+            self.eps[end].append(next_start)
+            end = next_end
+        return start, end
+
+    def _star(self, child: Node) -> tuple[int, int]:
+        start = self.new_state()
+        end = self.new_state()
+        child_start, child_end = self._compile(child)
+        self.eps[start].extend((end, child_start))
+        self.eps[child_end].extend((child_start, end))
+        return start, end
+
+    def _optional(self, child: Node) -> tuple[int, int]:
+        start = self.new_state()
+        end = self.new_state()
+        child_start, child_end = self._compile(child)
+        self.eps[start].extend((end, child_start))
+        self.eps[child_end].append(end)
+        return start, end
+
+
+def _epsilon_closures(eps: list[list[int]]) -> tuple[int, ...]:
+    closures: list[int] = []
+    for origin in range(len(eps)):
+        seen = 1 << origin
+        stack = [origin]
+        while stack:
+            state = stack.pop()
+            for target in eps[state]:
+                bit = 1 << target
+                if not seen & bit:
+                    seen |= bit
+                    stack.append(target)
+        closures.append(seen)
+    return tuple(closures)
+
+
+def _compiled_nfa(ast: Node, limits: Limits) -> NFA:
+    builder = _NFABuilder(limits)
+    start, accept = builder._compile(ast)
+    eps = builder.eps
+    return NFA(
+        eps=tuple(tuple(row) for row in eps),
+        trans=tuple(tuple(row) for row in builder.trans),
+        start=start,
+        accept=accept,
+        closures=_epsilon_closures(eps),
+    )
+
+
+def compile_ast(ast: Node, limits: Limits = DEFAULT_LIMITS) -> NFA:
+    return _compiled_nfa(ast, limits)
+
+
+def compile_pattern(pattern: str, limits: Limits = DEFAULT_LIMITS) -> NFA:
+    return _compiled_nfa(parse(pattern, limits), limits)
+
+
+def _closed_union(bits: int, closures: tuple[int, ...]) -> int:
+    result = 0
+    while bits:
+        low = bits & -bits
+        result |= closures[low.bit_length() - 1]
+        bits -= low
+    return result
+
+
+def matches(nfa: NFA, data: bytes) -> bool:
+    """Independent NFA simulation of existential full-match acceptance."""
+
+    current = nfa.closures[nfa.start]
+    accept_bit = 1 << nfa.accept
+    for byte in data:
+        destinations = 0
+        states = current
+        while states:
+            low = states & -states
+            state = low.bit_length() - 1
+            states -= low
+            for labels, target in nfa.trans[state]:
+                if (labels >> byte) & 1:
+                    destinations |= 1 << target
+        if not destinations:
+            return False
+        current = _closed_union(destinations, nfa.closures)
+    return bool(current & accept_bit)
+
+
+class _DFA:
+    """A lazily materialised deterministic automaton over subset states."""
+
+    def __init__(self, nfa: NFA, max_states: int):
+        self.nfa = nfa
+        self.max_states = max_states
+        self.accept_bit = 1 << nfa.accept
+        start = nfa.closures[nfa.start]
+        self.state_bits: list[int] = [start]
+        self.accepting: list[bool] = [bool(start & self.accept_bit)]
+        self.ids: dict[int, int] = {start: 0}
+        self.transitions: list[array | None] = [None]
+        self.closure_cache: dict[int, int] = {0: 0}
+
+    def _closure(self, bits: int) -> int:
+        cached = self.closure_cache.get(bits)
+        if cached is not None:
+            return cached
+        closed = _closed_union(bits, self.nfa.closures)
+        self.closure_cache[bits] = closed
+        return closed
+
+    def _intern(self, bits: int) -> int:
+        existing = self.ids.get(bits)
+        if existing is not None:
+            return existing
+        if len(self.state_bits) >= self.max_states:
+            raise ResourceLimit(
+                f"DFA subset-state budget exceeded ({self.max_states})",
+                resource="dfa_states",
+            )
+        state_id = len(self.state_bits)
+        self.ids[bits] = state_id
+        self.state_bits.append(bits)
+        self.accepting.append(bool(bits & self.accept_bit))
+        self.transitions.append(None)
+        return state_id
+
+    def ensure_transitions(self, state_id: int) -> array:
+        existing = self.transitions[state_id]
+        if existing is not None:
+            return existing
+        destinations = [0] * 256
+        states = self.state_bits[state_id]
+        while states:
+            low = states & -states
+            state = low.bit_length() - 1
+            states -= low
+            for labels, target in self.nfa.trans[state]:
+                target_bit = 1 << target
+                remaining = labels
+                while remaining:
+                    byte_bit = remaining & -remaining
+                    destinations[byte_bit.bit_length() - 1] |= target_bit
+                    remaining -= byte_bit
+        row = array("I")
+        for byte in range(256):
+            row.append(self._intern(self._closure(destinations[byte])))
+        self.transitions[state_id] = row
+        return row
+
+
+def _verify_witness(
+    nfa_first: NFA,
+    nfa_second: NFA,
+    dfa_first: _DFA,
+    dfa_second: _DFA,
+    first_state: int,
+    second_state: int,
+    witness: bytes,
+) -> str:
+    first_accepts = matches(nfa_first, witness)
+    second_accepts = matches(nfa_second, witness)
+    if first_accepts == second_accepts:
+        raise InternalInvariantError("witness replay did not distinguish the two patterns")
+    if first_accepts != dfa_first.accepting[first_state]:
+        raise InternalInvariantError("witness disagrees with the first deterministic state")
+    if second_accepts != dfa_second.accepting[second_state]:
+        raise InternalInvariantError("witness disagrees with the second deterministic state")
+    return "first" if first_accepts else "second"
+
+
+def compare_patterns(
+    first_pattern: str,
+    second_pattern: str,
+    limits: Limits = DEFAULT_LIMITS,
+) -> Comparison:
+    """Return EQUIVALENT or DIFFERENT, or raise PatternError / ResourceLimit."""
+
+    first_nfa = compile_pattern(first_pattern, limits)
+    second_nfa = compile_pattern(second_pattern, limits)
+    first_dfa = _DFA(first_nfa, limits.max_dfa_states)
+    second_dfa = _DFA(second_nfa, limits.max_dfa_states)
+
+    first_accepts = first_dfa.accepting[0]
+    second_accepts = second_dfa.accepting[0]
+    if first_accepts != second_accepts:
+        accepted_by = _verify_witness(first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b"")
+        stats = Stats(
+            product_states=1,
+            transitions_checked=0,
+            dfa_states_first=len(first_dfa.state_bits),
+            dfa_states_second=len(second_dfa.state_bits),
+            nfa_states_first=len(first_nfa.eps),
+            nfa_states_second=len(second_nfa.eps),
+        )
+        return Comparison("DIFFERENT", b"", accepted_by, stats)
+
+    visited: dict[tuple[int, int], int] = {(0, 0): 0}
+    first_queue: list[int] = [0]
+    second_queue: list[int] = [0]
+    parents: list[int] = [-1]
+    via: list[int] = [0]
+    transitions_checked = 0
+
+    index = 0
+    while index < len(first_queue):
+        first_state = first_queue[index]
+        second_state = second_queue[index]
+        first_row = first_dfa.ensure_transitions(first_state)
+        second_row = second_dfa.ensure_transitions(second_state)
+        for byte in range(256):
+            next_first = first_row[byte]
+            next_second = second_row[byte]
+            transitions_checked += 1
+            if first_dfa.accepting[next_first] != second_dfa.accepting[next_second]:
+                path = bytearray((byte,))
+                cursor = index
+                while cursor != 0:
+                    path.append(via[cursor])
+                    cursor = parents[cursor]
+                path.reverse()
+                witness = bytes(path)
+                accepted_by = _verify_witness(
+                    first_nfa,
+                    second_nfa,
+                    first_dfa,
+                    second_dfa,
+                    next_first,
+                    next_second,
+                    witness,
+                )
+                stats = Stats(
+                    product_states=len(first_queue),
+                    transitions_checked=transitions_checked,
+                    dfa_states_first=len(first_dfa.state_bits),
+                    dfa_states_second=len(second_dfa.state_bits),
+                    nfa_states_first=len(first_nfa.eps),
+                    nfa_states_second=len(second_nfa.eps),
+                )
+                return Comparison("DIFFERENT", witness, accepted_by, stats)
+            pair = (next_first, next_second)
+            if pair in visited:
+                continue
+            if len(first_queue) >= limits.max_product_states:
+                raise ResourceLimit(
+                    f"product-state budget exceeded ({limits.max_product_states})",
+                    resource="product_states",
+                )
+            visited[pair] = len(first_queue)
+            first_queue.append(next_first)
+            second_queue.append(next_second)
+            parents.append(index)
+            via.append(byte)
+        index += 1
+
+    stats = Stats(
+        product_states=len(first_queue),
+        transitions_checked=transitions_checked,
+        dfa_states_first=len(first_dfa.state_bits),
+        dfa_states_second=len(second_dfa.state_bits),
+        nfa_states_first=len(first_nfa.eps),
+        nfa_states_second=len(second_nfa.eps),
+    )
+    return Comparison("EQUIVALENT", stats=stats)
+

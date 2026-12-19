@@ -1,0 +1,212 @@
+# Witness specification
+
+This document is the normative contract for the supported pattern fragment,
+the verdicts, the resource budget, and the command-line behaviour.
+
+## 1. Purpose
+
+Witness compares two regular expressions over the alphabet of all 256 bytes.
+It returns one of:
+
+- `EQUIVALENT`: both patterns accept exactly the same set of byte strings.
+- `DIFFERENT`: the two languages differ, with a shortest witness (and the
+  first-encountered lexicographically smallest witness of that length) plus
+  the side that accepts it.
+- `UNDECIDED`: the declared deterministic resource budget was exhausted before
+  either a proof of equivalence or a witness was found. No equivalence claim
+  is made.
+- `INVALID` or `UNSUPPORTED`: a pattern is malformed or uses syntax outside
+  this fragment. The message names the side and column.
+
+The contract is deliberately closed. A pattern outside the fragment is
+rejected even if Python's `re` module would accept it with different or
+additional meaning.
+
+## 2. Semantics
+
+- Patterns are ASCII text. Raw pattern characters must be printable ASCII
+  (`0x20` through `0x7E`). Arbitrary bytes are written with `\xHH`; the
+  common whitespace controls have the escapes listed below.
+- Matching is *full-match*: the entire input byte string must be consumed.
+  Anchors are not part of the fragment; their job is implicit.
+- `.` matches every byte from `0x00` through `0xFF`, including newline. This
+  is Python bytes `re.fullmatch(pattern, data, re.DOTALL)` semantics.
+- A class with an optional leading `^` matches one byte. Ranges are inclusive
+  and compared as unsigned byte values. `[^\x00-\xff]` is the empty language;
+  an empty class such as `[]` is invalid.
+- Quantifiers are greedy in Python's engine, but greediness cannot change
+  whether an existential full match exists. Capturing groups are treated as
+  ordinary grouping because no backreferences are allowed.
+- For every accepted pattern and every input, the match result is intended
+  to equal Python 3.12 bytes `re.fullmatch(pattern.encode(), data, re.DOTALL)`.
+  Tests differentially check this on the accepted fragment.
+- A DIFFERENT witness is the shortest byte string on which the two languages
+  disagree. Among all string witnesses of that minimum length, Witness returns
+  the lexicographically smallest one in ascending unsigned byte order.
+
+## 3. Accepted grammar
+
+```text
+regex       := alternation
+alternation := concatenation ("|" concatenation)*
+concatenation := repetition*
+repetition  := atom quantifier?
+quantifier  := "*" | "+" | "?" | "{" number "}" | "{" number ",}"
+             | "{" number "," number "}"
+atom        := literal | escape | "." | class | group
+group       := "(" alternation ")" | "(?:" alternation ")"
+```
+
+- An empty concatenation is the empty-string language. Empty alternatives and
+  empty groups are therefore accepted (for example `a|` and `()`).
+- A repetition applies to exactly one preceding atom. Stacked quantifiers and
+  lazy (`*?`) or possessive (`*+`) forms are rejected as `UNSUPPORTED`.
+- `number` is a decimal non-negative integer. Leading zeros are accepted.
+  The range must satisfy lower <= upper.
+- Plain `^` and `$` outside a class are `UNSUPPORTED` anchors. Escape them
+  (`\^`, `\$`) to match literal bytes.
+- Unescaped `{`, `}`, `]`, `*`, `+`, `?`, `(`, `)`, `|` are syntax. To match
+  one literally, escape it. `-` outside a class is an ordinary literal.
+
+### Literals and escapes
+
+Any printable ASCII character that is not syntax is a literal atom. The
+following escapes are accepted both outside and inside a class:
+
+| Escape | Byte |
+|---|---:|
+| `\n` | 0x0A |
+| `\r` | 0x0D |
+| `\t` | 0x09 |
+| `\f` | 0x0C |
+| `\v` | 0x0B |
+| `\xHH` | exactly two hexadecimal digits, any byte 0x00-0xFF |
+| `\` + an ASCII punctuation character | that literal byte |
+
+`\.` matches a literal dot. `\x5c` matches a literal backslash. Decoded bytes
+never become syntax: `[\x5d]` contains a literal `]` byte, and `a\x2ab`
+matches the three bytes `a*b` because the escape is one literal atom, not a
+quantifier. Escapes produce literal atoms directly.
+
+Unsupported escapes such as `\d`, `\w`, `\s`, `\b`, `\A`, `\Z`, `\1`, `\u...`
+and octal forms are `UNSUPPORTED`.
+
+### Character classes
+
+Inside `[...]`:
+
+- A leading `^` negates the class.
+- A raw `]` closes the class and must be escaped (`\]`) to be a member.
+- A raw `-` is a range operator between two single-byte atoms. To include a
+  literal hyphen, escape it (`\-`). A raw hyphen at the start or end is
+  invalid, not a literal.
+- Raw `[` inside a class is invalid; escape it (`\[`). Raw `^` after the
+  first position is an ordinary class literal.
+- A range endpoint may be a raw allowed literal or an escape. Ranges may be
+  written with any order of raw and escaped endpoints; endpoints must be
+  unsigned bytes and lower <= upper.
+- An empty raw class (`[]` or `[^]`) is invalid.
+
+### Unsupported syntax
+
+Lookaround, named or atomic groups, conditional groups, inline flags,
+comments `(?#...)`, backreferences, shorthand classes, POSIX classes,
+Unicode properties, anchors, lazy/possessive quantifiers, octal escapes,
+raw non-ASCII bytes, and raw control characters are rejected as
+`UNSUPPORTED` or `INVALID` as appropriate. `(?:...)` is supported as a plain
+grouping form.
+
+## 4. Resource contract
+
+All budgets count deterministic machine work, never wall-clock time. The
+defaults are exported from `witness.limits` and can be overridden per run:
+
+| Budget | Default | What it bounds |
+|---|---:|---|
+| pattern length | 4096 characters | parser input per pattern |
+| group nesting | 128 | parser recursion depth |
+| NFA states | 4096 | states built for one compiled pattern |
+| DFA subset states | 20000 | distinct deterministic states discovered per pattern |
+| product states | 20000 | reachable pairs explored by the joint BFS |
+| decimal repeat count | 6 significant digits | accepted before resource refusal |
+
+Crossing a parse-related limit (pattern too long, excessive nesting or a
+repeat count above the decimal cap) is an `UNDECIDED` resource result, not an
+`INVALID` pattern. Crossing an NFA, DFA or product state budget is also
+`UNDECIDED`.
+
+`EQUIVALENT` is returned only after every reachable product pair has been
+explored and every one of its 256 byte transitions has been examined without
+a state-budget exception. `DIFFERENT` is returned only after the witness is
+independently replayed through the non-deterministic membership simulator for
+both compiled patterns. A budget exception can never be converted into an
+equivalence verdict.
+
+## 5. Algorithm and proof boundary
+
+1. Parse each pattern with a recursive-descent parser into a small AST.
+2. Compile each AST with Thompson's construction into an epsilon-NFA. State
+   labels on transitions are 256-bit byte sets.
+3. Starting at the epsilon closure of the NFA start state, lazily construct
+   deterministic subset states. A subset is accepting when it contains the
+   NFA accept state.
+4. Run breadth-first search over pairs `(p, q)` of deterministic states.
+   Initial acceptance is checked first (the empty string witness). For each
+   pair, bytes 0x00..0xFF are examined in ascending order. If exactly one
+   successor is accepting, its path from the start is a shortest witness.
+   If both accept or neither accepts, the pair is enqueued if unseen.
+5. If the queue empties without a differing acceptance, the languages are
+   equal by induction over all words. If any declared state budget is about
+   to be exceeded, the search stops with `UNDECIDED`.
+
+Because transitions are examined in byte order and BFS explores pairs in
+non-decreasing distance, the first differing acceptance found has minimum
+length and, among those, is the lexicographically smallest byte string.
+
+## 6. Command-line interface
+
+From the repository root:
+
+```text
+python -m witness PATTERN1 PATTERN2 [options]
+```
+
+Options:
+
+| Option | Meaning |
+|---|---|
+| `--json` | Emit one machine-readable JSON result to stdout |
+| `--max-nfa-states N` | Override the per-pattern NFA state budget |
+| `--max-dfa-states N` | Override the per-pattern deterministic state budget |
+| `--max-product-states N` | Override the joint product-state budget |
+| `--version` | Print the package version |
+| `-h`, `--help` | Show usage and the short grammar summary |
+
+Exit status:
+
+| Code | Meaning |
+|---:|---|
+| 0 | `EQUIVALENT` |
+| 1 | `DIFFERENT` |
+| 2 | `INVALID` or `UNSUPPORTED` |
+| 3 | `UNDECIDED` (resource budget) |
+
+Plain output prints the verdict, a human-readable witness (`b'...'` bytes
+escaping) and its hex form when different, the accepting side, and a compact
+state/transition count. JSON output always uses the same top-level field
+names so scripts can consume verdicts without parsing prose.
+
+## 7. Out of scope
+
+- Perl/Python regex extensions: anchors, backreferences, lookaround,
+  possessive/lazy quantifiers, flags, comments, shorthands, Unicode classes.
+- Substring or multiline search semantics; only full-match is defined.
+- Approximate equivalence. `UNDECIDED` is a refusal, not a soft yes.
+- Regular expressions over Unicode code points or user-visible characters.
+- Performance racing. Witness is a proof tool; its caps trade completeness on
+  pathological patterns for a deterministic, honest answer.
+
+## 8. Change control
+
+This file is the source of truth for the product contract. A behaviour change
+updates this specification, the changelog, and the tests that pin it.

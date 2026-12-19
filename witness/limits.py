@@ -1,0 +1,17 @@
+"""Deterministic resource budgets. Counts are work, never wall-clock time."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_pattern_chars: int = 4096
+    max_group_depth: int = 128
+    max_nfa_states: int = 4096
+    max_dfa_states: int = 20_000
+    max_product_states: int = 20_000
+    max_repeat_digits: int = 6
+
+
+DEFAULT_LIMITS = Limits()
+
