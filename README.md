@@ -213,7 +213,7 @@ Measured on 2026-12-19 on Windows / Python 3.12.9: **67 tests, OK in 24.665s**.
 - **Resource boundaries:** NFA/DFA/product/work/repeat/depth limits; budget override tests; zero/negative public API budgets; no cap exhaustion turns into `EQUIVALENT`.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **12** plausible mutations across parser, engine and CLI, and runs the full suite. A red result counts only with a completed `Ran 67 tests` and `FAILED (` summary. **Baseline PASS; 12/12 mutants killed** (full run about five minutes on the development machine).
-- **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The first code-bearing run (commit `4710245`) passed all six jobs.
+- **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `013fc36`, 67 tests) passed all six jobs.
 
 Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 

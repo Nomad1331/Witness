@@ -15,6 +15,10 @@ Ran 67 tests in 24.665s
 OK
 ```
 
+An anonymous clean clone of public commit `013fc36` independently ran
+`python -m unittest discover -s tests -t . -q` → `Ran 67 tests in 25.229s` /
+`OK`, and `tools/demo.py` → `Guided demo checks: PASS`.
+
 The suite contains:
 
 | Module | Focus |
@@ -123,6 +127,5 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50508388305` on code-bearing commit `4710245`: **all 6 jobs succeeded**.
-The later commit adding the README GIF and optional media generator changes
-no runtime code or tests.
+Run `50510434168` on final code-bearing commit `013fc36`: **all 6 jobs
+succeeded**. The later docs-only commits do not change runtime code or tests.

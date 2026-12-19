@@ -24,7 +24,7 @@ command. Measurements are from 2026-12-19 (IST) on Windows 11 / Python 3.12.9.
 | Accepted patterns agree with Python 3.12.9 bytes regex semantics on the tested corpus | Curated membership tests (all 256 bytes for dot, etc.); 80 generated patterns × 25 random inputs in the suite; fixed-seed character/escape/range cases; earlier larger ad-hoc probes not tracked as reproducible evidence and not counted here | Verified on tested corpus; not a proof over all patterns |
 | `UNDECIDED` latency for the 15/16 suffix example is about 1.0s and for `.{0,1024}` about 2.7s on the development machine | measured with `time.perf_counter`; machine-dependent, not contractual bounds | Measured once; approximate |
 | The README GIF is rendered from real Witness CLI output | `tools/make_demo_gif.py` runs each displayed command via subprocess, captures stdout, and renders those lines using shell-valid double-quoted display args; saved GIF is 123 frames / 22.54s / 1,688,734 bytes at generation. Pillow is needed only to regenerate the GIF | Verified by code and generated file |
-| The same test command passes on Ubuntu and Windows × Python 3.10/3.12/3.14 | GitHub Actions workflow `tests.yml`, run `50508388305` on code-bearing commit `4710245`: all six matrix jobs success | Verified (CI run) |
+| The same test command passes on Ubuntu and Windows × Python 3.10/3.12/3.14 | GitHub Actions workflow `tests.yml`, run `50510434168` on final code-bearing commit `013fc36`: all six matrix jobs success | Verified (CI run) |
 | Code Olympics lane is Precision; README names discipline, run commands, decisions and AI usage | README top matter, "Main decisions", "How AI tools were used"; official brief requirements | Verified by inspection |
 
 ## What is deliberately not claimed
