@@ -52,7 +52,9 @@ def main() -> int:
     print("===================")
     for title, patterns, expected_code, expected_fragments in CASES:
         print(f"\n## {title}")
-        print("$ python -m witness " + " ".join(repr(pattern) for pattern in patterns))
+        print(f"pattern 1: {patterns[0]!r}")
+        print(f"pattern 2: {patterns[1]!r}")
+        print(f"expected exit: {expected_code}")
         completed = subprocess.run(
             [sys.executable, "-m", "witness", *patterns],
             cwd=ROOT,
@@ -77,4 +79,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

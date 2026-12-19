@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -58,8 +59,8 @@ MUTATIONS = (
     Mutation(
         "empty_string_difference_never_checked",
         "witness/automata.py",
-        "    if first_accepts != second_accepts:\n        accepted_by = _verify_witness(first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b\"\")",
-        "    if False and first_accepts != second_accepts:\n        accepted_by = _verify_witness(first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b\"\")",
+        "    if first_accepts != second_accepts:\n        accepted_by = _verify_witness(\n            first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b\"\", work\n        )",
+        "    if False and first_accepts != second_accepts:\n        accepted_by = _verify_witness(\n            first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b\"\", work\n        )",
     ),
     Mutation(
         "class_range_excludes_upper_endpoint",
@@ -85,6 +86,24 @@ MUTATIONS = (
         "        closures=_epsilon_closures(eps),",
         "        closures=tuple(1 << i for i in range(len(eps))),",
     ),
+    Mutation(
+        "negated_class_ignores_negation",
+        "witness/parser.py",
+        "        if negate:\n            mask = ALL_BYTES ^ mask",
+        "        if negate:\n            mask = mask",
+    ),
+    Mutation(
+        "reversed_class_range_accepted",
+        "witness/parser.py",
+        "                if first > second:\n                    raise PatternError(",
+        "                if False:\n                    raise PatternError(",
+    ),
+    Mutation(
+        "cli_different_returns_zero",
+        "witness/cli.py",
+        '    return 0 if result.status == "EQUIVALENT" else 1',
+        "    return 0",
+    ),
 )
 
 
@@ -109,17 +128,28 @@ def _run_suite(directory: Path) -> tuple[int, str, float]:
     return completed.returncode, completed.stdout + completed.stderr, time.perf_counter() - started
 
 
+def _test_run_summary(output: str) -> tuple[int | None, bool, bool]:
+    """Return (completed test count, saw OK, saw FAILED summary)."""
+
+    match = re.search(r"Ran (\d+) tests? in ", output)
+    count = int(match.group(1)) if match else None
+    saw_ok = re.search(r"(?m)^OK(?:\s|$)", output) is not None
+    saw_failed = re.search(r"(?m)^FAILED \(", output) is not None
+    return count, saw_ok, saw_failed
+
+
 def main() -> int:
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="witness-mutation-") as temp:
         baseline = Path(temp) / "baseline"
         _copy_clean(baseline)
         baseline_code, baseline_output, baseline_seconds = _run_suite(baseline)
+        baseline_count, baseline_ok, _baseline_failed = _test_run_summary(baseline_output)
         print(
             f"CONTROL baseline: {'PASS' if baseline_code == 0 else 'FAIL'} "
-            f"({baseline_seconds:.2f}s)"
+            f"({baseline_seconds:.2f}s, {baseline_count} tests)"
         )
-        if baseline_code != 0:
+        if baseline_code != 0 or not baseline_ok or baseline_count is None:
             print(baseline_output[-2000:])
             return 1
 
@@ -141,13 +171,21 @@ def main() -> int:
                 print(f"{index:02d} {mutation.name}: TIMEOUT (not a clean kill)")
                 survived.append(mutation.name)
                 continue
+            count, _ok, saw_failed = _test_run_summary(output)
             if code == 0:
                 print(f"{index:02d} {mutation.name}: SURVIVED ({seconds:.2f}s)")
                 survived.append(mutation.name)
                 continue
+            if not saw_failed or count != baseline_count:
+                print(
+                    f"{index:02d} {mutation.name}: NOT A VALID TEST KILL "
+                    f"(exit {code}, completed {count}/{baseline_count} tests; {seconds:.2f}s)"
+                )
+                survived.append(mutation.name)
+                continue
             summary = next(
                 (line.strip() for line in reversed(output.splitlines()) if line.startswith("FAILED")),
-                "non-zero exit",
+                "unexpected summary",
             )
             print(f"{index:02d} {mutation.name}: KILLED ({seconds:.2f}s; {summary})")
 

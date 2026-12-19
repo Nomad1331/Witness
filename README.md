@@ -127,16 +127,25 @@ python -m witness PATTERN1 PATTERN2 [options]
 | `--max-nfa-states N` | Override per-pattern NFA state budget (default 4096) |
 | `--max-dfa-states N` | Override per-pattern deterministic subset-state budget (default 20000) |
 | `--max-product-states N` | Override joint BFS product-state budget (default 20000) |
-| `--version`, `-h`, `--help` | Version / usage |
+| `--max-work-units N` | Override shared deterministic NFA-subset work budget (default 500000) |
+| `--version`, `--help` | Version / usage |
 
 | Exit code | Verdict |
 |---:|---|
 | 0 | `EQUIVALENT` |
 | 1 | `DIFFERENT` |
-| 2 | `INVALID` or `UNSUPPORTED` |
+| 2 | `INVALID` or `UNSUPPORTED`; also CLI usage errors (argparse prints plain usage, not JSON) |
 | 3 | `UNDECIDED` (resource budget) |
+| 4 | Internal invariant failure (a bug in Witness; never a normal verdict) |
 
 For `DIFFERENT`, plain output prints the Python-style escaped bytes (`b'...'`, with non-printable bytes as `\xHH`), the hex bytes, and which pattern accepts it. JSON `witness` fields are `repr`, `hex`, `length`, and `accepted_by` (`"first"` or `"second"`).
+
+Options may be placed before or after the patterns. Positional patterns that begin with `-` (for example `-a` or `-h`) are recognised as patterns. A pattern that is exactly an option name (`--json`, `--help`, `--version`, or a `--max-*` flag) needs an explicit terminator, for example:
+
+```bash
+python -m witness --json -- --json "\-\-json"
+python -m witness -- -a "\-a"
+```
 
 ## The honest boundary
 
@@ -149,13 +158,14 @@ Resource budgets are deterministic counters, not wall-clock timeouts, so a verdi
 | NFA states per pattern | 4096 |
 | DFA subset states per pattern | 20000 |
 | BFS product states | 20000 |
+| shared NFA-subset work units | 500000 |
 | significant digits in a repeat count | 6 |
 
-If a budget is reached, Witness returns `UNDECIDED` (exit 3) and says why. It never converts exhaustion into `EQUIVALENT`. A user can raise a state budget with a CLI flag when they want to spend more memory/time on a hard instance.
+If a budget is reached, Witness returns `UNDECIDED` (exit 3) and says why. It never converts exhaustion into `EQUIVALENT`. A user can raise a state or work budget with a CLI flag when they want to spend more memory/time on a hard instance. The shared work-unit counter charges NFA states inspected while building deterministic rows plus label bits processed; it prevents a pattern that stays under the state counts from spending unbounded time in subset transitions.
 
-`DIFFERENT` is not trusted just because the search says so: before returning, the path is replayed through a separate NFA membership simulator for both original patterns. An internal disagreement raises `InternalInvariantError` rather than a verdict.
+`DIFFERENT` is not trusted just because the search says so: before returning, the path is replayed through a separate NFA membership simulator for both original patterns. That simulator uses a different membership algorithm over the same compiled NFA, so it catches search/path bugs rather than parser/compiler bugs; differential tests against Python bytes `re` are the independent semantic oracle. An internal disagreement raises `InternalInvariantError` rather than a verdict.
 
-Example of the boundary: `(a|b)*a[ab]{15}` vs `(a|b)*a[ab]{16}` needs exponentially many subset states for this construction. With defaults it stops with `UNDECIDED` in about 1.5 seconds on the development machine. Same-pattern or easier cases return quickly; hard equivalent pairs can also hit the cap and be reported `UNDECIDED`.
+Examples of the boundary: `(a|b)*a[ab]{15}` vs `(a|b)*a[ab]{16}` needs exponentially many subset states for this construction; with defaults it stops with `UNDECIDED` in about a second on the development machine. `.{0,1024}` compared with itself fits the NFA state budget but trips the work-unit budget in a few seconds; `.{0,256}` compared with itself completes. Same-pattern or easier cases return quickly; hard equivalent pairs can also hit a cap and be reported `UNDECIDED`.
 
 Fuller limits and unsupported cases are in [`docs/LIMITS.md`](docs/LIMITS.md).
 
@@ -182,21 +192,21 @@ Code map:
 
 ## How we tried to break it
 
-Current suite: **58 tests**, run with one command:
+Current suite: **64 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-19 on Windows / Python 3.12.9: **58 tests, OK in 24.333s**.
+Measured on 2026-12-19 on Windows / Python 3.12.9: **64 tests, OK in 25.431s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
-- **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2.
-- **Randomised oracle:** 80 generated valid patterns × 25 random inputs compared with Python bytes `re`; 70 generated A/B pattern pairs checked against exhaustive shortlex enumeration over `{a,b}`.
+- **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
+- **Randomised oracle:** 80 generated valid patterns × 25 random inputs compared with Python bytes `re`; 70 generated A/B pattern pairs checked against exhaustive shortlex enumeration over `{a,b}`. DIFFERENT pairs are checked against the oracle up to the returned witness length; EQUIVALENT pairs are checked exhaustively through length 8 over `{a,b}` (a bounded sanity check, not the proof).
 - **Fuzzing:** 3000 random noise patterns and 1500 mutations of valid patterns; only typed `PatternError`/`ResourceLimit` escapes are allowed, never a traceback/hang.
-- **Resource boundaries:** NFA/DFA/product/repeat/depth limits; budget override tests; no cap exhaustion turns into `EQUIVALENT`.
-- **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all four exit codes, and invalid flag values.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **9** plausible engine mutations (dot semantics, dropped repeat copies, unreversed witness path, missed empty-string difference, missing class endpoint, removed acceptance comparison, broken newline escape, missing start closure), and runs the full suite. Measured: **baseline PASS; 9/9 mutants killed** (full run ~216s).
+- **Resource boundaries:** NFA/DFA/product/work/repeat/depth limits; budget override tests; zero/negative public API budgets; no cap exhaustion turns into `EQUIVALENT`.
+- **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **12** plausible mutations across parser, engine and CLI, and runs the full suite. A red result counts only with a completed `Ran 64 tests` and `FAILED (` summary. **Baseline PASS; 12/12 mutants killed** (full run about five minutes on the development machine).
 
 Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
@@ -215,11 +225,11 @@ Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the 
 - **Stdlib only at runtime.** One-command tests on a clean Python 3.10+ checkout; no network, accounts, services, or paid APIs.
 - **Deterministic caps, no wall-clock timeouts.** A result is reproducible. When proof cannot fit the stated budget, say `UNDECIDED`.
 - **No silent guessing on unsupported syntax.** Reject anchors, lookaround, etc. explicitly instead of assigning them a different meaning.
-- **Independent witness replay.** Every `DIFFERENT` is checked via a second membership path before display.
+- **Separate-algorithm witness replay.** Every `DIFFERENT` is checked via a second membership path over the same compiled NFA before display; Python-re differential tests cover the parser/semantic boundary.
 
 ## How AI tools were used
 
-Built with **DeepSeek Harness / DeepSeek-V4.1-Flash** as the coding agent. The main authoring session wrote the specification, implementation, tests and docs; the human user chose the Precision lane and the Witness project, owns the repository, and can explain the design. Fresh-context helper agents were used for lane/idea strategy feasibility and for adversarial review; they did not write the deliverable. AI was not used to invent measurements; every numeric claim here maps to a command result recorded in the repository. Planning method was adapted from two public agent playbooks ([Bullseye](https://github.com/SaudSatopay/bullseye) and [LippInc/claude-operating-rules](https://github.com/LippInc/claude-operating-rules)); no code or templates from them are included in the product.
+Built with **DeepSeek Harness / DeepSeek-V4.1-Flash** as the coding agent. The main authoring session wrote the specification, implementation, tests and docs; the human user chose the Precision lane and the Witness project, owns the repository, and can explain the design. Fresh-context helper agents were used for lane/idea strategy feasibility and for adversarial review; they did not write the deliverable. AI was not used to invent measurements; substantive numeric claims are mapped in [`docs/CLAIMS.md`](docs/CLAIMS.md) to tests or recorded runs. Planning method was adapted from two public agent playbooks ([Bullseye](https://github.com/SaudSatopay/bullseye) and [LippInc/claude-operating-rules](https://github.com/LippInc/claude-operating-rules)); no code or templates from them are included in the product.
 
 ## License
 

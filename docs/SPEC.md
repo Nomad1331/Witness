@@ -128,19 +128,25 @@ defaults are exported from `witness.limits` and can be overridden per run:
 | NFA states | 4096 | states built for one compiled pattern |
 | DFA subset states | 20000 | distinct deterministic states discovered per pattern |
 | product states | 20000 | reachable pairs explored by the joint BFS |
+| work units | 500000 | shared deterministic NFA-subset work across both DFAs |
 | decimal repeat count | 6 significant digits | accepted before resource refusal |
 
 Crossing a parse-related limit (pattern too long, excessive nesting or a
 repeat count above the decimal cap) is an `UNDECIDED` resource result, not an
-`INVALID` pattern. Crossing an NFA, DFA or product state budget is also
-`UNDECIDED`.
+`INVALID` pattern. Crossing an NFA, DFA, product or work-unit budget is also
+`UNDECIDED`. The work-unit counter charges each NFA state inspected while
+building a deterministic transition row plus each byte-label bit processed in
+that row, across both patterns. A `Limits` value below 1 for a DFA, product or
+work budget is refused as that same resource result rather than accepted.
 
 `EQUIVALENT` is returned only after every reachable product pair has been
 explored and every one of its 256 byte transitions has been examined without
-a state-budget exception. `DIFFERENT` is returned only after the witness is
-independently replayed through the non-deterministic membership simulator for
-both compiled patterns. A budget exception can never be converted into an
-equivalence verdict.
+a state or work budget exception. `DIFFERENT` is returned only after the
+witness is replayed through a separate non-deterministic membership simulator
+for both compiled patterns. That simulator is a different membership
+algorithm over the same compiled NFA; agreement of the parser/compiler with
+Python bytes `re` for the accepted fragment is checked separately in tests.
+A budget exception can never be converted into an equivalence verdict.
 
 ## 5. Algorithm and proof boundary
 
@@ -156,8 +162,8 @@ equivalence verdict.
    successor is accepting, its path from the start is a shortest witness.
    If both accept or neither accepts, the pair is enqueued if unseen.
 5. If the queue empties without a differing acceptance, the languages are
-   equal by induction over all words. If any declared state budget is about
-   to be exceeded, the search stops with `UNDECIDED`.
+   equal by induction over all words. If any declared state, work or parse
+   budget is about to be exceeded, the search stops with `UNDECIDED`.
 
 Because transitions are examined in byte order and BFS explores pairs in
 non-decreasing distance, the first differing acceptance found has minimum
@@ -179,8 +185,9 @@ Options:
 | `--max-nfa-states N` | Override the per-pattern NFA state budget |
 | `--max-dfa-states N` | Override the per-pattern deterministic state budget |
 | `--max-product-states N` | Override the joint product-state budget |
+| `--max-work-units N` | Override the shared deterministic NFA-subset work budget |
 | `--version` | Print the package version |
-| `-h`, `--help` | Show usage and the short grammar summary |
+| `--help` | Show usage and the short grammar summary |
 
 Exit status:
 
@@ -188,13 +195,22 @@ Exit status:
 |---:|---|
 | 0 | `EQUIVALENT` |
 | 1 | `DIFFERENT` |
-| 2 | `INVALID` or `UNSUPPORTED` |
+| 2 | `INVALID` or `UNSUPPORTED`; also CLI usage errors (plain argparse usage) |
 | 3 | `UNDECIDED` (resource budget) |
+| 4 | Internal invariant failure (never a normal verdict) |
 
 Plain output prints the verdict, a human-readable witness (`b'...'` bytes
 escaping) and its hex form when different, the accepting side, and a compact
 state/transition count. JSON output always uses the same top-level field
 names so scripts can consume verdicts without parsing prose.
+
+Options may appear before or after the two positional patterns. A positional
+token that starts with `-` is treated as a pattern unless it exactly matches
+a supported option name or `--max-*[=VALUE]` form. Patterns that are exactly
+an option name (`--json`, `--help`, `--version`, `--max-*`) must follow an
+explicit `--` terminator. `--json` is guaranteed for pattern/result paths; an
+argparse usage error (for example a non-positive budget value) still prints
+plain usage and exits 2.
 
 ## 7. Out of scope
 
@@ -209,4 +225,4 @@ names so scripts can consume verdicts without parsing prose.
 ## 8. Change control
 
 This file is the source of truth for the product contract. A behaviour change
-updates this specification, the changelog, and the tests that pin it.
+updates this specification and the tests that pin it.

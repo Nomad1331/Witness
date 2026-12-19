@@ -61,6 +61,25 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Accepted by: pattern 2 only", result.stdout)
 
+    def test_dash_leading_patterns_are_patterns_not_options(self):
+        escaped_dash_a = "\\-a"
+        equivalent = run_cli("-a", escaped_dash_a)
+        self.assertEqual(equivalent.returncode, 0)
+        self.assertIn("EQUIVALENT", equivalent.stdout)
+        not_help = run_cli("-h", "a")
+        self.assertEqual(not_help.returncode, 1)
+        self.assertIn("DIFFERENT", not_help.stdout)
+        self.assertIn("Shortest witness: b'a'", not_help.stdout)
+        self.assertIn("Accepted by: pattern 2 only", not_help.stdout)
+
+    def test_explicit_terminator_allows_option_named_patterns(self):
+        plain = run_cli("--", "--json", "\\-\\-json")
+        self.assertEqual(plain.returncode, 0)
+        self.assertIn("EQUIVALENT", plain.stdout)
+        machine = run_cli("--json", "--", "--json", "\\-\\-json")
+        self.assertEqual(machine.returncode, 0)
+        self.assertEqual(json.loads(machine.stdout)["status"], "EQUIVALENT")
+
     def test_invalid_and_unsupported_exit_two_on_stderr(self):
         invalid = run_cli("a{", "a")
         self.assertEqual(invalid.returncode, 2)
@@ -79,6 +98,15 @@ class CliContractTests(unittest.TestCase):
         self.assertIn("UNDECIDED", result.stdout)
         self.assertIn("No equivalence claim is made", result.stdout)
         self.assertIn("product-state", result.stdout)
+
+    def test_work_unit_budget_cli_override(self):
+        arguments = ("(a|b)*a[ab]{5}", "(a|b)*a[ab]{6}")
+        capped = run_cli(*arguments, "--max-work-units", "10")
+        self.assertEqual(capped.returncode, 3)
+        self.assertIn("work-unit", capped.stdout)
+        unrestricted = run_cli(*arguments)
+        self.assertEqual(unrestricted.returncode, 1)
+        self.assertIn("Shortest witness: b'aaaaaa'", unrestricted.stdout)
 
     def test_limit_override_controls_undecided_vs_different(self):
         arguments = ("(a|b)*a[ab]{4}", "(a|b)*a[ab]{5}")
@@ -130,6 +158,9 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(payload["status"], "UNDECIDED")
         self.assertEqual(payload["resource"], "product_states")
         self.assertNotIn("EQUIVALENT", undecided.stdout)
+        work = run_cli("--json", "a", "a", "--max-work-units", "0")
+        self.assertEqual(work.returncode, 2)
+        self.assertIn("positive integer", work.stderr)
 
     def test_invalid_budget_argument_is_usage_error(self):
         zero = run_cli("a", "a", "--max-product-states", "0")

@@ -75,6 +75,39 @@ class ResourceBudgetTests(unittest.TestCase):
             compare_patterns("(" * 129 + "a" + ")" * 129, "a")
         self.assertEqual(caught.exception.resource, "group_depth")
 
+    def test_zero_or_negative_public_budgets_are_refused(self):
+        for budget in (-1, 0):
+            with self.subTest(budget=budget):
+                with self.assertRaises(ResourceLimit) as caught:
+                    compare_patterns("", "a", Limits(max_dfa_states=budget))
+                self.assertEqual(caught.exception.resource, "dfa_states")
+                with self.assertRaises(ResourceLimit) as caught:
+                    compare_patterns("", "a", Limits(max_product_states=budget))
+                self.assertEqual(caught.exception.resource, "product_states")
+                with self.assertRaises(ResourceLimit) as caught:
+                    compare_patterns("", "a", Limits(max_work_units=budget))
+                self.assertEqual(caught.exception.resource, "work_units")
+
+    def test_work_unit_budget_bounds_dense_optional_chain(self):
+        # The NFA stays within its state budget but naive subset expansion
+        # would do millions of state visits. The declared work budget makes
+        # this return quickly and honestly instead of taking many seconds.
+        with self.assertRaises(ResourceLimit) as caught:
+            compare_patterns(".{0,1024}", ".{0,1024}")
+        self.assertEqual(caught.exception.resource, "work_units")
+        smaller = compare_patterns(".{0,256}", ".{0,256}")
+        self.assertEqual(smaller.status, "EQUIVALENT")
+
+    def test_work_unit_budget_can_be_overridden(self):
+        with self.assertRaises(ResourceLimit):
+            compare_patterns(".{0,512}", ".{0,512}")
+        result = compare_patterns(
+            ".{0,512}",
+            ".{0,512}",
+            Limits(max_work_units=2_000_000),
+        )
+        self.assertEqual(result.status, "EQUIVALENT")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,10 +40,14 @@ A raw `-` in a class is only a range operator; use `\-` for a literal hyphen.
 | NFA states per pattern | 4096 | `--max-nfa-states` |
 | DFA subset states per pattern | 20000 | `--max-dfa-states` |
 | Product pairs explored | 20000 | `--max-product-states` |
+| Shared NFA-subset work units | 500000 | `--max-work-units` |
 
 These are deterministic work counters, not wall-clock timeouts. Reaching any
 of them returns `UNDECIDED` with exit code 3. No cap exhaustion can be
-converted into `EQUIVALENT`.
+converted into `EQUIVALENT`. The work-unit counter charges each NFA state
+inspected while building a deterministic row plus each byte-label bit
+processed in that row, across both patterns. It bounds subset work even when
+the state counts alone would not.
 
 Raising a cap can be useful on a hard instance, but may cost time and memory.
 The result is always relative to the stated caps. A proof of equality is a
@@ -70,11 +74,13 @@ It is **not**:
 
 The returned bytes are accepted by one compiled pattern and rejected by the
 other under the documented semantics. Before display, Witness replays the
-bytes through a separate NFA membership simulator on both patterns. The path
-is minimum-length and lexicographically smallest among shortest witnesses
-under ascending byte order, by breadth-first search. Tests compare this
-against an independent Python `re` shortlex oracle on curated, random, and
-all-byte short cases.
+bytes through a separate NFA membership simulator on both patterns. This is a
+different membership algorithm over the same compiled NFA: it catches
+search/path bugs, while Python-`re` differential tests are the independent
+check of parser/compiler semantics. The path is minimum-length and
+lexicographically smallest among shortest witnesses under ascending byte
+order, by breadth-first search. Tests compare this against an independent
+Python `re` shortlex oracle on curated, random, and all-byte short cases.
 
 The witness may contain NUL, newline or other control bytes. Plain output uses
 Python bytes repr and hex so it is visible and copyable. JSON includes the
@@ -85,9 +91,11 @@ exact hex.
 Most small patterns settle in milliseconds. Determinisation is worst-case
 exponential in the number of NFA states, so some patterns hit the default
 caps. For example, `(a|b)*a[ab]{15}` versus `(a|b)*a[ab]{16}` returns
-`UNDECIDED` at the default DFA cap in roughly 1.5s on the development
-machine. Hitting a cap is expected behaviour for such patterns, not a
-crash. There is no wall-clock-dependent verdict.
+`UNDECIDED` at the default DFA cap in about a second on the development
+machine. `.{0,1024}` versus itself fits the NFA state budget but spends too
+many work units, returning `UNDECIDED` after a few seconds; `.{0,256}` versus
+itself completes in well under a second. Hitting a cap is expected behaviour
+for such patterns, not a crash. There is no wall-clock-dependent verdict.
 
 ## Environment
 
@@ -105,4 +113,3 @@ If you find a supported pattern pair where Witness returns a wrong
 that is a correctness bug. Record the two patterns, the returned verdict,
 the input that disproves it, and the Python version. The contract prioritises
 an honest `UNDECIDED` over a wrong binary result.
-

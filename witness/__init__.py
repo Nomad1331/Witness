@@ -1,6 +1,13 @@
 """Witness: prove two regexes equivalent, or find the shortest input that breaks them."""
 
-from .automata import Comparison, Stats, compare_patterns, compile_pattern, matches
+from .automata import (
+    Comparison,
+    Stats,
+    compare_compiled,
+    compare_patterns,
+    compile_pattern,
+    matches,
+)
 from .errors import InternalInvariantError, PatternError, ResourceLimit, WitnessError
 from .parser import parse
 
@@ -11,6 +18,7 @@ __all__ = [
     "ResourceLimit",
     "Stats",
     "WitnessError",
+    "compare_compiled",
     "compare_patterns",
     "compile_pattern",
     "matches",
@@ -18,4 +26,3 @@ __all__ = [
 ]
 
 __version__ = "1.0.0"
-

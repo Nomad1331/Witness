@@ -58,6 +58,14 @@ class EquivalenceVerdictTests(unittest.TestCase):
         ("[^a]", ".", b"a", "second", "a\u0000b"),
         ("a\\*", "a.", b"a\x00", "second", "a\u0000*"),
         ("a\\x00", "a.", b"a\x01", "second", "a\u0000\u0001"),
+        (
+            "[\\x80-\\xff]{0,3}[\\x00-\\xff]{0,4}",
+            "[\\x00-\\xff]{0,4}",
+            b"\x80\x00\x00\x00\x00",
+            "first",
+            b"\x00\x80",
+        ),
+        ("(a|b)*a[ab]{7}", "(a|b)*a[ab]{8}", b"aaaaaaaa", "first", "ab"),
         ("[a-b]", "[a-c]", b"c", "second", "abc"),
         ("a?", "", b"a", "first", "a"),
         ("a{2,}", "a*", b"", "second", "a"),
@@ -109,7 +117,6 @@ class EquivalenceVerdictTests(unittest.TestCase):
             ("a*", "a+"),
             ("a\\*", "a."),
             ("a\\x00", "a."),
-            ("ab|a.b", "ab"),
             ("[^a]", "."),
             ("a?b?", "(a|b)?"),
         )
@@ -123,7 +130,7 @@ class EquivalenceVerdictTests(unittest.TestCase):
     def test_equivalence_holds_over_bounded_python_re_enumeration(self):
         for first, second in self.EQUIVALENT_PAIRS:
             with self.subTest(first=first, second=second):
-                for candidate in shortlex(b"ab", 6):
+                for candidate in shortlex(b"ab", 8):
                     self.assertEqual(
                         python_fullmatch(first, candidate),
                         python_fullmatch(second, candidate),
@@ -175,13 +182,13 @@ class EquivalenceVerdictTests(unittest.TestCase):
         # White-box proof that verification is wired: corrupt acceptance is caught.
         from witness import automata
 
-        original = automata.matches
+        original = automata._simulate
         try:
-            automata.matches = lambda nfa, data: True
+            automata._simulate = lambda nfa, data, work=None: True
             with self.assertRaises(InternalInvariantError):
                 automata.compare_patterns("a", "b")
         finally:
-            automata.matches = original
+            automata._simulate = original
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@ class Limits:
     max_nfa_states: int = 4096
     max_dfa_states: int = 20_000
     max_product_states: int = 20_000
+    max_work_units: int = 500_000
     max_repeat_digits: int = 6
 
 
 DEFAULT_LIMITS = Limits()
-

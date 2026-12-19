@@ -13,7 +13,6 @@ _PUNCTUATION = frozenset(string.punctuation)
 _SIMPLE_ESCAPES = {"n": 0x0A, "r": 0x0D, "t": 0x09, "f": 0x0C, "v": 0x0B}
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _ATOMS_END = frozenset("|)")
-_UNSUPPORTED_ESCAPES = frozenset("AbBdDsSwWZz0123456789uUN")
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,4 +352,3 @@ def parse(text: str, limits: Limits = DEFAULT_LIMITS) -> Node:
     """Parse *text* into an AST or raise PatternError / ResourceLimit."""
 
     return Parser(text, limits).parse()
-

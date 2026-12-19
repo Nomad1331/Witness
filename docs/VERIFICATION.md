@@ -1,17 +1,17 @@
 # Verification record
 
-Environment measured on 2026-12-19:
+Environment sampled on 2026-12-19:
 
-- OS: Windows (PowerShell on the development machine)
-- Python: 3.12.9
+- OS: `Windows-11-10.0.26300-SP0`
+- Python: `3.12.9 (tags/v3.12.9:fdb8142, Feb 4 2025) [MSC v.1942 64 bit (AMD64)]`
 - Working directory: repository root
 - Runtime dependencies: none
 
 ## 1. Full suite
 
 ```text
-python -m unittest discover -s tests -t . -v
-Ran 58 tests in 24.333s
+python -m unittest discover -s tests -t . -q
+Ran 64 tests in 25.431s
 OK
 ```
 
@@ -21,62 +21,79 @@ The suite contains:
 |---|---|
 | `test_parser.py` | AST shapes, precedence, escapes, classes, invalid/unsupported forms, limit boundaries |
 | `test_membership.py` | NFA membership vs Python bytes `re.DOTALL`; byte/newline/NUL; empty language; nullable cycles |
-| `test_equivalence.py` | EQUIVALENT/DIFFERENT verdicts, shortest/lex witness, full-byte shortlex, symmetry, determinism, internal witness replay |
-| `test_limits.py` | NFA/DFA/product/repeat/depth budgets, overrides, honest refusal |
-| `test_cli.py` | real subprocess invocations, exit codes 0/1/2/3, plain/JSON output, two sides, bad flags |
-| `test_oracles.py` | random valid patterns vs Python re; random A/B pairs vs exhaustive shortlex; witness certification; identities |
+| `test_equivalence.py` | EQUIVALENT/DIFFERENT verdicts, shortest/lex witness, all-byte shortlex, high-byte 5-byte witness, longer suffix witness, symmetry, determinism, internal replay |
+| `test_limits.py` | NFA/DFA/product/work/repeat/depth budgets, zero/negative public budgets, overrides, honest refusal |
+| `test_cli.py` | real subprocess invocations, exit codes, plain/JSON output, both sides, dash-leading patterns, `--` terminator, bad flags |
+| `test_oracles.py` | random valid patterns vs Python re; random A/B pairs vs exhaustive shortlex within stated bounds; witness certification; identities |
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
-Test outcomes are deterministic for the fixed seeds. The exact elapsed time
-is machine-dependent; the pass count was 58 at this record.
+Test outcomes are deterministic for the fixed seeds. Elapsed time is
+machine-dependent; the completed test count at this record is 64.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (24.67s)
-01 dot_only_matches_NUL: KILLED (25.38s; FAILED (failures=449))
-02 required_repeat_copies_dropped: KILLED (21.11s; FAILED (failures=183))
-03 optional_repeat_copies_dropped: KILLED (25.06s; FAILED (failures=91))
-04 witness_path_not_reversed: KILLED (15.64s; FAILED (failures=2, errors=25))
+CONTROL baseline: PASS (25.40s, 64 tests)
+01 dot_only_matches_NUL: KILLED (25.75s; FAILED (failures=449))
+02 required_repeat_copies_dropped: KILLED (22.40s; FAILED (failures=186))
+03 optional_repeat_copies_dropped: KILLED (21.06s; FAILED (failures=95))
+04 witness_path_not_reversed: KILLED (25.69s; FAILED (failures=2, errors=26))
 05 empty_string_difference_never_checked: KILLED (25.45s; FAILED (failures=51, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (24.46s; FAILED (failures=17))
-07 diff_acceptance_check_removed: KILLED (16.63s; FAILED (failures=95))
-08 newline_escape_decodes_to_vertical_tab: KILLED (24.13s; FAILED (failures=96))
-09 start_epsilon_closure_omitted: KILLED (13.34s; FAILED (failures=1135, errors=1))
-SUMMARY: 9/9 mutants killed; ALL GOOD; 216.1s
+06 class_range_excludes_upper_endpoint: KILLED (24.66s; FAILED (failures=17))
+07 diff_acceptance_check_removed: KILLED (25.22s; FAILED (failures=100))
+08 newline_escape_decodes_to_vertical_tab: KILLED (24.42s; FAILED (failures=96))
+09 start_epsilon_closure_omitted: KILLED (17.26s; FAILED (failures=1141, errors=1))
+10 negated_class_ignores_negation: KILLED (25.52s; FAILED (failures=179))
+11 reversed_class_range_accepted: KILLED (25.35s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (24.83s; FAILED (failures=8))
+SUMMARY: 12/12 mutants killed; ALL GOOD; 313.2s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
-not modified. The control baseline must pass before mutants are run. A
-mutant is only counted as killed when the whole suite exits non-zero within
-the per-run timeout.
+not modified. The control baseline must pass with `OK` and a completed test
+count. A mutant is counted as killed only if the suite exits non-zero after
+reporting `FAILED (` and the same completed `Ran 64 tests` count. An import
+crash or partial run is not counted as a kill.
 
-## 3. Hard-instance probe
+## 3. Hard-instance and work-budget probe
 
-With default limits (`max_dfa_states=20000`, `max_product_states=20000`):
+Measured with `time.perf_counter`, one run on the development machine:
 
-| Pair | Result at defaults |
-|---|---|
-| `(a\|b)*a[ab]{13}` vs `{14}` | DIFFERENT, 8194 product states, 1,049,186 transitions checked, 0.577s |
-| `(a\|b)*a[ab]{14}` vs `{15}` | DIFFERENT, 16386 product states, 2,097,762 transitions checked, 1.21s |
-| `(a\|b)*a[ab]{15}` vs `{16}` | UNDECIDED, DFA subset-state budget exceeded, 1.539s |
+| Pair | Default result | Evidence |
+|---|---|---|
+| `(a\|b)*a[ab]{13}` vs `{14}` | DIFFERENT | 8194 product states, 1,049,186 transitions checked, 0.462s |
+| `(a\|b)*a[ab]{14}` vs `{15}` | DIFFERENT | 16386 product states, 2,097,762 transitions checked, 0.851s |
+| `(a\|b)*a[ab]{15}` vs `{16}` | UNDECIDED | `dfa_states`, 1.003s |
+| `.{0,256}` vs itself | EQUIVALENT | 0.236s |
+| `.{0,512}` vs itself | UNDECIDED | `work_units`, 0.647s |
+| `.{0,1024}` vs itself | UNDECIDED | `work_units`, 2.726s |
+| 40 copies of `.?` prefixed to suffix pair 15/16, compared with itself | UNDECIDED | `work_units`, 0.147s (the work cap prevents a long wait) |
 
-These elapsed times are from one development-machine run. State and
-transition counts are deterministic. The 15/16 pair is the example shown in
-the README.
+Elapsed times are from one run and are not contractual bounds. State,
+transition and work-unit counts are deterministic. The 15/16 suffix example
+is shown in the README; `.{0,512}` can complete when `--max-work-units` is
+raised (covered by `test_work_unit_budget_can_be_overridden`).
 
-## 4. Extra exhaustive random probe (outside the committed suite)
+## 4. Independent reviews that found real issues, all addressed
 
-After the suite was green, an additional script generated 500 random pairs
-over `{a,b}`: 472 DIFFERENT, 28 EQUIVALENT, 0 resource results; all 472
-shortest witnesses matched an independent Python-re shortlex oracle, and all
-28 EQUIVALENT results had no disagreement in exhaustive words up to length
-12 over `{a,b}`. Another generated run produced 3000 depth-3 patterns; all
-agreed with Python bytes `re.fullmatch(..., re.DOTALL)` across 12 random
-inputs each (up to length 10). These ad-hoc runs are supporting evidence, not
-counted in the 58-test suite; the in-repo randomised oracles are in
-`tests/test_oracles.py`.
+- A cold judge scored the earlier 58-test artifact 84.2/100 and flagged low
+  Innovation, lack of a recording, dash-leading CLI patterns, oracle breadth
+  and replay-overclaim wording.
+- A QA/claims audit reproduced the core results from a clean copy and found
+  the demo's printed shell command mis-quoted backslashes, incomplete exit
+  code docs, weaker-than-worded oracle bounds, untracked ad-hoc claims and
+  mutation scoring that accepted any non-zero exit.
+- A formal breaker found dash-leading option ambiguity, zero-budget API
+  defects and unbounded work per state on dense optional chains; it found no
+  semantic mismatch in large exhaustive differential probes.
+
+Changes made in response: `_normalise_argv` + `--` docs/tests; compile once
+per CLI call; positive validation for DFA/product/work budgets; label-mask
+merging in DFA transition construction; shared work-unit budget; bounded
+oracle wording plus longer/high-byte witness tests; demo no longer prints a
+copy-paste shell command; stricter mutation scoring plus parser/CLI mutants;
+exit-code and replay wording corrections; work budget in spec/README/claims.
 
 ## 5. Reproduce
 
@@ -89,5 +106,8 @@ python tools/mutation_probe.py
 python -m witness --help
 ```
 
-`tools/mutation_probe.py` needs no external packages but takes roughly 3-4
-minutes because it runs the full suite once per mutant.
+`tools/mutation_probe.py` needs no external packages but takes roughly 5-6
+minutes because it runs the full suite once per mutant. The extra probes
+described by reviewers were exploratory; they are not counted as repository
+test claims. Reproducible in-repo oracle claims are the fixed-seed tests in
+`tests/test_oracles.py`.

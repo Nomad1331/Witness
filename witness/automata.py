@@ -174,15 +174,33 @@ def _closed_union(bits: int, closures: tuple[int, ...]) -> int:
     return result
 
 
-def matches(nfa: NFA, data: bytes) -> bool:
-    """Independent NFA simulation of existential full-match acceptance."""
+class _WorkBudget:
+    """A shared deterministic counter for the expensive NFA-subset work."""
 
+    __slots__ = ("limit", "used")
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.used = 0
+
+    def spend(self, units: int) -> None:
+        self.used += units
+        if self.used > self.limit:
+            raise ResourceLimit(
+                f"work-unit budget exceeded ({self.limit})",
+                resource="work_units",
+            )
+
+
+def _simulate(nfa: NFA, data: bytes, work: _WorkBudget | None = None) -> bool:
     current = nfa.closures[nfa.start]
     accept_bit = 1 << nfa.accept
     for byte in data:
         destinations = 0
         states = current
         while states:
+            if work is not None:
+                work.spend(1)
             low = states & -states
             state = low.bit_length() - 1
             states -= low
@@ -195,12 +213,24 @@ def matches(nfa: NFA, data: bytes) -> bool:
     return bool(current & accept_bit)
 
 
+def matches(nfa: NFA, data: bytes) -> bool:
+    """Independent NFA simulation of existential full-match acceptance."""
+
+    return _simulate(nfa, data)
+
+
 class _DFA:
     """A lazily materialised deterministic automaton over subset states."""
 
-    def __init__(self, nfa: NFA, max_states: int):
+    def __init__(self, nfa: NFA, max_states: int, work: _WorkBudget | None = None):
+        if max_states < 1:
+            raise ResourceLimit(
+                f"DFA subset-state budget must be at least 1 (got {max_states})",
+                resource="dfa_states",
+            )
         self.nfa = nfa
         self.max_states = max_states
+        self.work = work if work is not None else _WorkBudget(10**18)
         self.accept_bit = 1 << nfa.accept
         start = nfa.closures[nfa.start]
         self.state_bits: list[int] = [start]
@@ -237,19 +267,27 @@ class _DFA:
         existing = self.transitions[state_id]
         if existing is not None:
             return existing
-        destinations = [0] * 256
+        state_visits = self.state_bits[state_id].bit_count()
+        # Merge transitions that share a byte-set label before touching bytes.
+        # This is the same union-of-destinations operation, but it avoids
+        # re-walking every NFA state for every one of the 256 bytes.
+        targets_by_labels: dict[int, int] = {}
         states = self.state_bits[state_id]
         while states:
             low = states & -states
             state = low.bit_length() - 1
             states -= low
             for labels, target in self.nfa.trans[state]:
-                target_bit = 1 << target
-                remaining = labels
-                while remaining:
-                    byte_bit = remaining & -remaining
-                    destinations[byte_bit.bit_length() - 1] |= target_bit
-                    remaining -= byte_bit
+                targets_by_labels[labels] = targets_by_labels.get(labels, 0) | (1 << target)
+        label_steps = sum(labels.bit_count() for labels in targets_by_labels)
+        self.work.spend(state_visits + label_steps)
+        destinations = [0] * 256
+        for labels, targets in targets_by_labels.items():
+            remaining = labels
+            while remaining:
+                byte_bit = remaining & -remaining
+                destinations[byte_bit.bit_length() - 1] |= targets
+                remaining -= byte_bit
         row = array("I")
         for byte in range(256):
             row.append(self._intern(self._closure(destinations[byte])))
@@ -265,9 +303,10 @@ def _verify_witness(
     first_state: int,
     second_state: int,
     witness: bytes,
+    work: _WorkBudget | None = None,
 ) -> str:
-    first_accepts = matches(nfa_first, witness)
-    second_accepts = matches(nfa_second, witness)
+    first_accepts = _simulate(nfa_first, witness, work)
+    second_accepts = _simulate(nfa_second, witness, work)
     if first_accepts == second_accepts:
         raise InternalInvariantError("witness replay did not distinguish the two patterns")
     if first_accepts != dfa_first.accepting[first_state]:
@@ -277,22 +316,33 @@ def _verify_witness(
     return "first" if first_accepts else "second"
 
 
-def compare_patterns(
-    first_pattern: str,
-    second_pattern: str,
+def compare_compiled(
+    first_nfa: NFA,
+    second_nfa: NFA,
     limits: Limits = DEFAULT_LIMITS,
 ) -> Comparison:
-    """Return EQUIVALENT or DIFFERENT, or raise PatternError / ResourceLimit."""
+    """Compare two already-compiled patterns under the same limits."""
 
-    first_nfa = compile_pattern(first_pattern, limits)
-    second_nfa = compile_pattern(second_pattern, limits)
-    first_dfa = _DFA(first_nfa, limits.max_dfa_states)
-    second_dfa = _DFA(second_nfa, limits.max_dfa_states)
+    if limits.max_product_states < 1:
+        raise ResourceLimit(
+            f"product-state budget must be at least 1 (got {limits.max_product_states})",
+            resource="product_states",
+        )
+    if limits.max_work_units < 1:
+        raise ResourceLimit(
+            f"work-unit budget must be at least 1 (got {limits.max_work_units})",
+            resource="work_units",
+        )
+    work = _WorkBudget(limits.max_work_units)
+    first_dfa = _DFA(first_nfa, limits.max_dfa_states, work)
+    second_dfa = _DFA(second_nfa, limits.max_dfa_states, work)
 
     first_accepts = first_dfa.accepting[0]
     second_accepts = second_dfa.accepting[0]
     if first_accepts != second_accepts:
-        accepted_by = _verify_witness(first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b"")
+        accepted_by = _verify_witness(
+            first_nfa, second_nfa, first_dfa, second_dfa, 0, 0, b"", work
+        )
         stats = Stats(
             product_states=1,
             transitions_checked=0,
@@ -336,6 +386,7 @@ def compare_patterns(
                     next_first,
                     next_second,
                     witness,
+                    work,
                 )
                 stats = Stats(
                     product_states=len(first_queue),
@@ -371,3 +422,14 @@ def compare_patterns(
     )
     return Comparison("EQUIVALENT", stats=stats)
 
+
+def compare_patterns(
+    first_pattern: str,
+    second_pattern: str,
+    limits: Limits = DEFAULT_LIMITS,
+) -> Comparison:
+    """Return EQUIVALENT or DIFFERENT, or raise PatternError / ResourceLimit."""
+
+    first_nfa = compile_pattern(first_pattern, limits)
+    second_nfa = compile_pattern(second_pattern, limits)
+    return compare_compiled(first_nfa, second_nfa, limits)
