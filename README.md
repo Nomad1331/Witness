@@ -1,0 +1,226 @@
+# Witness
+
+**Prove two regexes accept exactly the same byte strings, or get the shortest input that breaks them.**
+
+Witness is a small, dependency-free Python command-line tool for checking whether a regular-expression refactor is safe. Give it two patterns. It returns one of:
+
+- **EQUIVALENT** — the two patterns accept exactly the same language.
+- **DIFFERENT** — a shortest witness (and the side that accepts it), such as `b'a-'`, so the disagreement is concrete.
+- **UNDECIDED** — the declared deterministic resource budget ran out before a proof. Witness does not guess.
+- **INVALID / UNSUPPORTED** — the pattern is malformed or outside the documented fragment.
+
+**Code Olympics Winter Championship 2026 · Precision lane.**
+
+## Try it in 30 seconds
+
+From the repository root, with Python 3.10+ (developed and tested on Python 3.12.9):
+
+```bash
+python -m witness "([a-z]+-?)+" "[a-z]+(?:-[a-z]+)*"
+```
+
+Actual output:
+
+```text
+DIFFERENT
+Shortest witness: b'a-' (2 bytes)
+Hex: 61 2d
+Accepted by: pattern 1 only
+Explored: 3 product states, 558 byte transitions.
+```
+
+The first pattern was probably meant to match hyphen-separated lowercase words. Its optional trailing hyphen lets `a-` through, while the intended pattern rejects it. Fix the first pattern and run it again:
+
+```bash
+python -m witness "(?:[a-z]+-)*[a-z]+" "[a-z]+(?:-[a-z]+)*"
+```
+
+```text
+EQUIVALENT
+The patterns accept exactly the same byte strings.
+Explored: 7 product states, 1,792 byte transitions.
+```
+
+More, all real runs:
+
+```bash
+python -m witness "ab|cd" "a(b|c)d"
+# DIFFERENT: b'ab', accepted by pattern 1 only
+
+python -m witness "a*" "a+"
+# DIFFERENT: b'' (0 bytes), accepted by pattern 1 only
+
+python -m witness "a\*" "a."
+# DIFFERENT: b'a\x00', accepted by pattern 2 only
+# Witness searches all 256 bytes, not just printable characters.
+
+python -m witness --json "a|b" "[ab]"
+# {"stats": {...}, "status": "EQUIVALENT"}
+
+python -m witness "(a|b)*a[ab]{15}" "(a|b)*a[ab]{16}"
+# UNDECIDED: DFA subset-state budget exceeded (20000)
+# No equivalence claim is made. Exit status 3.
+```
+
+`--help` lists the fragment and options. `python tools/demo.py` runs a short guided set of cases.
+
+## Why this exists
+
+A regex is code. A "harmless" refactor can widen a validator, reject a legitimate identifier, or accept a trailing separator. Ordinary example tests only sample the inputs someone thought of.
+
+For a closed regular fragment, equivalence is decidable. Witness builds automata for both patterns and searches their product. It can return:
+
+1. a **proof of equivalence** by exhausting the finite product, or
+2. a **counterexample**: the shortest byte string accepted by exactly one pattern.
+
+This is not a fuzz tester hoping to hit a bug. It is a decision procedure with a published resource boundary. The point is not that equivalence is a new algorithm; it is that a concrete shortest witness turns an abstract "are these the same?" question into something a person can inspect in one second.
+
+It is useful for:
+
+- reviewing validation/parsing regex changes before merge;
+- checking that two spellings of a format are really the same;
+- finding the smallest input that demonstrates a quantifier or grouping mistake;
+- documenting the exact boundary where a practical prover refuses to guess.
+
+## What it supports
+
+The fragment is deliberately closed. Full specification: [`docs/SPEC.md`](docs/SPEC.md).
+
+- **Alphabet:** all 256 bytes. Patterns are ASCII text; arbitrary bytes use `\xHH`.
+- **Matching:** full-match only. No anchors: `^` and `$` are rejected; use `\^`/`\$` for literal bytes.
+- **Atoms:** literal printable ASCII, `.` (matches every byte including newline), character classes with ranges/negation, groups `(...)` and `(?:...)`.
+- **Operators:** concatenation, `|`, `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`.
+- **Escapes:** `\n \r \t \f \v`, `\xHH`, and `\` before ASCII punctuation.
+
+Outside the fragment: anchors, backreferences, lookaround, named/atomic groups, inline flags, shorthand classes (`\d`, `\w`, `\s`), Unicode properties, octal escapes, lazy/possessive quantifiers, raw non-ASCII pattern characters. These are rejected with `UNSUPPORTED` or `INVALID`; they are never silently reinterpreted.
+
+For every accepted pattern and input, target semantics are Python bytes `re.fullmatch(pattern, data, re.DOTALL)`. The tests check that agreement differentially.
+
+## Install and run
+
+No packages are needed at runtime. The repository runs directly from a clean checkout:
+
+```bash
+python -m unittest discover -s tests -t . -v     # full test suite
+python -m witness --help
+python -m witness --version
+```
+
+Optional editable install (the `witness` console script then works):
+
+```bash
+python -m pip install -e .
+witness "a|b" "[ab]"
+```
+
+The editable install needs `setuptools` only for packaging; it is not a runtime dependency. The tests and CLI do not require the install.
+
+### CLI contract
+
+```text
+python -m witness PATTERN1 PATTERN2 [options]
+```
+
+| Option | Meaning |
+|---|---|
+| `--json` | Emit one machine-readable JSON result on stdout |
+| `--max-nfa-states N` | Override per-pattern NFA state budget (default 4096) |
+| `--max-dfa-states N` | Override per-pattern deterministic subset-state budget (default 20000) |
+| `--max-product-states N` | Override joint BFS product-state budget (default 20000) |
+| `--version`, `-h`, `--help` | Version / usage |
+
+| Exit code | Verdict |
+|---:|---|
+| 0 | `EQUIVALENT` |
+| 1 | `DIFFERENT` |
+| 2 | `INVALID` or `UNSUPPORTED` |
+| 3 | `UNDECIDED` (resource budget) |
+
+For `DIFFERENT`, plain output prints the Python-style escaped bytes (`b'...'`, with non-printable bytes as `\xHH`), the hex bytes, and which pattern accepts it. JSON `witness` fields are `repr`, `hex`, `length`, and `accepted_by` (`"first"` or `"second"`).
+
+## The honest boundary
+
+Resource budgets are deterministic counters, not wall-clock timeouts, so a verdict does not depend on machine speed or load:
+
+| Budget | Default |
+|---|---:|
+| pattern length | 4096 characters |
+| group nesting | 128 |
+| NFA states per pattern | 4096 |
+| DFA subset states per pattern | 20000 |
+| BFS product states | 20000 |
+| significant digits in a repeat count | 6 |
+
+If a budget is reached, Witness returns `UNDECIDED` (exit 3) and says why. It never converts exhaustion into `EQUIVALENT`. A user can raise a state budget with a CLI flag when they want to spend more memory/time on a hard instance.
+
+`DIFFERENT` is not trusted just because the search says so: before returning, the path is replayed through a separate NFA membership simulator for both original patterns. An internal disagreement raises `InternalInvariantError` rather than a verdict.
+
+Example of the boundary: `(a|b)*a[ab]{15}` vs `(a|b)*a[ab]{16}` needs exponentially many subset states for this construction. With defaults it stops with `UNDECIDED` in about 1.5 seconds on the development machine. Same-pattern or easier cases return quickly; hard equivalent pairs can also hit the cap and be reported `UNDECIDED`.
+
+Fuller limits and unsupported cases are in [`docs/LIMITS.md`](docs/LIMITS.md).
+
+## How it works
+
+1. **Parse** both ASCII patterns with a recursive-descent parser into a small AST.
+2. **Compile** each AST with Thompson's construction into an epsilon-NFA. Transition labels are 256-bit byte sets.
+3. **Determinise lazily**: a deterministic state is the epsilon closure of a set of NFA states. It is accepting iff it contains the NFA accept state.
+4. **Breadth-first search** over pairs of deterministic subset states. Check initial acceptance first (empty-string witness). For each pair, try bytes `0x00..0xFF` in ascending order; if exactly one successor is accepting, return its path as the witness.
+5. If the whole reachable product is exhausted with no disagreement, the languages are equal. If a declared budget is about to be exceeded, return `UNDECIDED`.
+
+Because BFS visits pairs in non-decreasing distance and tries bytes in ascending order, the first separating successor has minimum length and is the lexicographically smallest witness among all shortest witnesses.
+
+Code map:
+
+| File | Responsibility |
+|---|---|
+| [`witness/parser.py`](witness/parser.py) | AST, syntax, escapes, character classes, grammar errors |
+| [`witness/automata.py`](witness/automata.py) | NFA compilation, epsilon closures, membership, DFA, product BFS |
+| [`witness/cli.py`](witness/cli.py) | Argument parsing, plain/JSON output, exit codes |
+| [`witness/limits.py`](witness/limits.py) | Deterministic budget defaults |
+| [`witness/errors.py`](witness/errors.py) | Typed errors and internal invariant failure |
+| [`docs/SPEC.md`](docs/SPEC.md) | Normative contract |
+
+## How we tried to break it
+
+Current suite: **58 tests**, run with one command:
+
+```bash
+python -m unittest discover -s tests -t . -v
+```
+
+Measured on 2026-12-19 on Windows / Python 3.12.9: **58 tests, OK in 24.333s**.
+
+- **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
+- **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2.
+- **Randomised oracle:** 80 generated valid patterns × 25 random inputs compared with Python bytes `re`; 70 generated A/B pattern pairs checked against exhaustive shortlex enumeration over `{a,b}`.
+- **Fuzzing:** 3000 random noise patterns and 1500 mutations of valid patterns; only typed `PatternError`/`ResourceLimit` escapes are allowed, never a traceback/hang.
+- **Resource boundaries:** NFA/DFA/product/repeat/depth limits; budget override tests; no cap exhaustion turns into `EQUIVALENT`.
+- **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all four exit codes, and invalid flag values.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **9** plausible engine mutations (dot semantics, dropped repeat copies, unreversed witness path, missed empty-string difference, missing class endpoint, removed acceptance comparison, broken newline escape, missing start closure), and runs the full suite. Measured: **baseline PASS; 9/9 mutants killed** (full run ~216s).
+
+Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+
+## Limitations
+
+- Only the documented fragment; not a Python/PCRE-compatible engine.
+- Full-match only; no search, anchors or flags.
+- Hard regular instances may return `UNDECIDED` at the default caps. Raising caps can use much more memory/time; the tool will still stop at the new cap.
+- `EQUIVALENT` is proven by exhaustive search of the finite reachable product under the implementation; it is not a formally verified Coq/Lean proof. Independent brute-force/Python-re tests and planted-defect checks support the implementation.
+- Witness is a developer diagnostic, not a security guarantee. Passing it does not make a codebase secure.
+
+## Main decisions
+
+- **Precision lane; correctness first.** A closed grammar and proof boundary beat a broad but ambiguous "Python regex compatible" claim.
+- **Byte semantics, not Unicode.** It makes the alphabet finite, removes flag ambiguity, and matches Python bytes regexes under `DOTALL`.
+- **Stdlib only at runtime.** One-command tests on a clean Python 3.10+ checkout; no network, accounts, services, or paid APIs.
+- **Deterministic caps, no wall-clock timeouts.** A result is reproducible. When proof cannot fit the stated budget, say `UNDECIDED`.
+- **No silent guessing on unsupported syntax.** Reject anchors, lookaround, etc. explicitly instead of assigning them a different meaning.
+- **Independent witness replay.** Every `DIFFERENT` is checked via a second membership path before display.
+
+## How AI tools were used
+
+Built with **DeepSeek Harness / DeepSeek-V4.1-Flash** as the coding agent. The main authoring session wrote the specification, implementation, tests and docs; the human user chose the Precision lane and the Witness project, owns the repository, and can explain the design. Fresh-context helper agents were used for lane/idea strategy feasibility and for adversarial review; they did not write the deliverable. AI was not used to invent measurements; every numeric claim here maps to a command result recorded in the repository. Planning method was adapted from two public agent playbooks ([Bullseye](https://github.com/SaudSatopay/bullseye) and [LippInc/claude-operating-rules](https://github.com/LippInc/claude-operating-rules)); no code or templates from them are included in the product.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).

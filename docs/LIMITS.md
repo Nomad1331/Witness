@@ -1,0 +1,108 @@
+# Limits and non-goals
+
+Witness is intentionally a proof tool for a small, closed language. The
+normative contract is [SPEC.md](SPEC.md). This page lists the practical
+boundaries and states plainly what a green verdict does not mean.
+
+## Accepted fragment
+
+Accepted:
+
+- all 256 byte values as the alphabet;
+- ASCII printable literals and the documented escapes;
+- `.` (every byte, including newline), character classes with ranges and
+  negation, plain and `(?:...)` groups;
+- concatenation, alternation, `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`;
+- full-match only.
+
+Rejected, never silently redefined:
+
+- anchors `^`, `$`, `\A`, `\Z`, `\b`, `\B`;
+- backreferences and octal escapes;
+- lookahead, lookbehind, atomic groups, conditionals, named groups;
+- inline flags and free-spacing/comments;
+- shorthand classes `\d`, `\w`, `\s`, `\D`, `\W`, `\S`;
+- Unicode properties/classes and raw non-ASCII pattern characters;
+- lazy (`*?`) and possessive (`*+`) quantifiers, stacked quantifiers;
+- POSIX bracket forms, intersection, nested classes.
+
+To match a literal byte that is syntax, escape it. To match any byte,
+`[^\x00-\xff]` is the empty language; an empty character class is rejected.
+A raw `-` in a class is only a range operator; use `\-` for a literal hyphen.
+
+## Resource budgets
+
+| Budget | Default | CLI override |
+|---|---:|---|
+| pattern length | 4096 characters | not exposed (constant) |
+| group nesting | 128 | not exposed (constant) |
+| significant repeat-count digits | 6 | not exposed (constant) |
+| NFA states per pattern | 4096 | `--max-nfa-states` |
+| DFA subset states per pattern | 20000 | `--max-dfa-states` |
+| Product pairs explored | 20000 | `--max-product-states` |
+
+These are deterministic work counters, not wall-clock timeouts. Reaching any
+of them returns `UNDECIDED` with exit code 3. No cap exhaustion can be
+converted into `EQUIVALENT`.
+
+Raising a cap can be useful on a hard instance, but may cost time and memory.
+The result is always relative to the stated caps. A proof of equality is a
+statement about all words in the alphabet, not a bounded experiment.
+
+## What `EQUIVALENT` means
+
+With the given budgets, every reachable product pair of deterministic subset
+states was explored and all 256 byte transitions were considered, with both
+automata complete and no resource exception. Within the supported fragment
+and implementation, that proves the two patterns denote the same language.
+
+It is **not**:
+
+- a claim about PCRE/Python syntax outside the fragment;
+- a claim about substring/search semantics, flags, captures, or replacement
+  behaviour;
+- a security review or proof that a validation regex is fit for its domain;
+- a machine-checked formal proof in Coq/Lean. It is a tested implementation
+  of standard automata constructions, with independent oracles and a
+  planted-defect probe.
+
+## What `DIFFERENT` means
+
+The returned bytes are accepted by one compiled pattern and rejected by the
+other under the documented semantics. Before display, Witness replays the
+bytes through a separate NFA membership simulator on both patterns. The path
+is minimum-length and lexicographically smallest among shortest witnesses
+under ascending byte order, by breadth-first search. Tests compare this
+against an independent Python `re` shortlex oracle on curated, random, and
+all-byte short cases.
+
+The witness may contain NUL, newline or other control bytes. Plain output uses
+Python bytes repr and hex so it is visible and copyable. JSON includes the
+exact hex.
+
+## Performance notes
+
+Most small patterns settle in milliseconds. Determinisation is worst-case
+exponential in the number of NFA states, so some patterns hit the default
+caps. For example, `(a|b)*a[ab]{15}` versus `(a|b)*a[ab]{16}` returns
+`UNDECIDED` at the default DFA cap in roughly 1.5s on the development
+machine. Hitting a cap is expected behaviour for such patterns, not a
+crash. There is no wall-clock-dependent verdict.
+
+## Environment
+
+- Python 3.10 or newer is required by the language features used.
+- Developed and measured on Python 3.12.9 on Windows; the code uses only
+  platform-independent stdlib modules and should run on any Python 3.10+
+  platform. This broader claim has not been CI-verified on every platform.
+- No network access, accounts, paid APIs, environment variables or secrets
+  are used by Witness.
+
+## Reporting a wrong verdict
+
+If you find a supported pattern pair where Witness returns a wrong
+`EQUIVALENT`, a non-minimal witness, or a witness accepted by both/neither,
+that is a correctness bug. Record the two patterns, the returned verdict,
+the input that disproves it, and the Python version. The contract prioritises
+an honest `UNDECIDED` over a wrong binary result.
+
