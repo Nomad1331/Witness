@@ -15,9 +15,10 @@ Ran 71 tests in 26.935s
 OK
 ```
 
-An anonymous clean clone of public commit `013fc36` independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 67 tests in 25.229s` /
-`OK`, and `tools/demo.py` → `Guided demo checks: PASS`.
+An anonymous clean clone of public commit `5b3bd47` independently ran
+`python -m unittest discover -s tests -t . -q` → `Ran 71 tests in 30.209s` /
+`OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
+`tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.0.1.
 
 The suite contains:
 
@@ -136,5 +137,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50510434168` on final code-bearing commit `013fc36`: **all 6 jobs
-succeeded**. The later docs-only commits do not change runtime code or tests.
+Run `50518555164` on final code-bearing commit `5b3bd47`: **all 6 jobs
+succeeded**, including the two `check_claims.py` steps. The later docs-only
+commits do not change runtime code or tests.
