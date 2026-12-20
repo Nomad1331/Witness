@@ -1,6 +1,6 @@
 # Verification record
 
-Environment sampled on 2026-12-19:
+Environment sampled on 2026-12-19; final release measurements recorded on 2026-12-21 IST:
 
 - OS: `Windows-11-10.0.26300-SP0`
 - Python: `3.12.9 (tags/v3.12.9:fdb8142, Feb 4 2025) [MSC v.1942 64 bit (AMD64)]`
