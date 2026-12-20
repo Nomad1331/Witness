@@ -71,13 +71,45 @@ CASES = (
 )
 
 
+_FLAG_OPTIONS = {"--json", "--printable", "--directions", "--help", "--version"}
+_VALUE_OPTIONS = {"--within", "--max-nfa-states", "--max-dfa-states", "--max-product-states", "--max-work-units"}
+
+
+def split_arguments(arguments):
+    """Separate CLI options from positional regex patterns for display."""
+    options = []
+    patterns = []
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if token == "--":
+            patterns.extend(arguments[index + 1:])
+            break
+        if token in _FLAG_OPTIONS:
+            options.append(token)
+            index += 1
+        elif token in _VALUE_OPTIONS and index + 1 < len(arguments):
+            options.append(f"{token} {arguments[index + 1]!r}")
+            index += 2
+        elif any(token.startswith(option + "=") for option in _VALUE_OPTIONS):
+            options.append(token)
+            index += 1
+        else:
+            patterns.append(token)
+            index += 1
+    return options, patterns
+
+
 def main() -> int:
     print("Witness guided demo")
     print("===================")
     for title, patterns, expected_code, expected_fragments in CASES:
         print(f"\n## {title}")
-        print(f"pattern 1: {patterns[0]!r}")
-        print(f"pattern 2: {patterns[1]!r}")
+        options, positionals = split_arguments(patterns)
+        if options:
+            print("options: " + " ".join(options))
+        for position, pattern in enumerate(positionals, 1):
+            print(f"pattern {position}: {pattern!r}")
         print(f"expected exit: {expected_code}")
         completed = subprocess.run(
             [sys.executable, "-m", "witness", *patterns],
