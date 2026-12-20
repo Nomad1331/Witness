@@ -16,12 +16,12 @@ OK
 ```
 
 A clean clone (authenticated; the owner keeps the repository private during
-development) of commit `1070c79` (on `feature/validator-adapters`, later
+development) of commit `ba66fd8` (on `feature/validator-conformance`, later
 merged to `main`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 133 tests in 79.341s` /
+`python -m unittest discover -s tests -t . -q` → `Ran 138 tests in 91.449s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
 `tools/demo.py` → `Guided demo checks: PASS`; `tools/migration_gate_demo.py` →
-`Migration gate demo: PASS`; `witness --version` → 1.4.0;
+`Migration gate demo: PASS`; `witness --version` → 1.5.0;
 `python -m witness.contracts examples/username-migration.json` → `Decision: BLOCKED`, exit 1.
 
 The suite contains:
@@ -208,6 +208,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50625658605` on final code-bearing commit `1070c79`: **all 6 jobs
+Run `50641811022` on final code-bearing commit `ba66fd8`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.
