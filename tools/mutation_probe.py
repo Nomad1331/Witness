@@ -182,6 +182,12 @@ MUTATIONS = (
         "            conformance_divergences.append(ConformanceDivergence(\n                probe, old_expected, new_expected, old_actual, new_actual, status, detail\n            ))\n            decision = \"MISMATCH\"\n            break",
         "            conformance_divergences.append(ConformanceDivergence(\n                probe, old_expected, new_expected, old_actual, new_actual, status, detail\n            ))\n            break",
     ),
+    Mutation(
+        "semantic_ast_probes_disabled",
+        "witness/contracts.py",
+        "        for probe in _node_samples(node, limit=96):",
+        "        for probe in []:",
+    ),
 )
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,11 +40,14 @@ def main() -> int:
     print("Upstream vendored file hashes: VERIFIED (4 files)")
 
     from case_studies.validators_mac.adapters import new_validate, old_validate
+    from witness.contracts import _conformance_probes, load_contract
 
     witness = b"00-00-00-00-00:00"
     assert old_validate(witness) is True and new_validate(witness) is False
     assert old_validate(b"00-1A-2b-3c-4D-5e") is True
     assert new_validate(b"00-1A-2b-3c-4D-5e") is True
+    sample_probes = _conformance_probes(load_contract(CASE / "contract.json"))
+    assert any(re.search(rb"[A-Fa-f]", probe) for probe in sample_probes), "hex-letter probes missing"
     print(f"Actual vendored validators: old({witness!r})=True, new=False; canonical hyphen MAC accepted by both")
 
     with tempfile.TemporaryDirectory() as directory:
@@ -59,6 +63,8 @@ def main() -> int:
         assert payload["execution_checks"][0]["new_actual"] is False
         assert payload["conformance"]["status"] == "NO_DIVERGENCE_OBSERVED"
         assert payload["conformance"]["probes_checked"] > 0
+        assert payload["conformance"]["positive_probes"] > 0
+        assert payload["conformance"]["positive_probes"] == 64
         passed = subprocess.run(
             [sys.executable, str(temp / "allowed_test.py")], cwd=ROOT,
             text=True, capture_output=True, check=False,
@@ -66,7 +72,8 @@ def main() -> int:
         assert passed.returncode == 0, passed
         print(
             "Pinned upstream contract: PASS, old-only witness b'00-00-00-00-00:00', "
-            f"{payload['conformance']['probes_checked']} conformance probes, generated test passes"
+            f"{payload['conformance']['probes_checked']} conformance probes "
+            f"({payload['conformance']['positive_probes']} positive), generated test passes"
         )
 
         document = json.loads((CASE / "contract.json").read_text(encoding="utf-8"))

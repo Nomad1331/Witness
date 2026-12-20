@@ -70,7 +70,9 @@ Execution old_only: VERIFIED (old=True, new=False)
 Conformance: no divergence observed across 512 deterministic probes (64 accepted by a declared pattern; not a proof).
 ```
 
-The shortest old-only witness is the 17-byte mixed-separator address
+The conformance probes include uppercase and lowercase hex-letter MAC
+addresses; the 64 positive domain probes are not limited to digits. The
+shortest old-only witness is the 17-byte mixed-separator address
 `b'00-00-00-00-00:00'`. The actual old vendored function returns `True` on it
 and the actual new function returns `False`; Witness's execution check is
 `VERIFIED`. The new function is a strict subset, so there is no new-only

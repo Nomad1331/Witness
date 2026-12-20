@@ -235,7 +235,17 @@ def _node_samples(node, limit: int = 24) -> list[bytes]:
     if isinstance(node, Empty):
         return [b""]
     if isinstance(node, CharSet):
-        return [bytes((byte,)) for byte in range(256) if node.mask & (1 << byte)][:4]
+        values = [byte for byte in range(256) if node.mask & (1 << byte)]
+        if len(values) <= 8:
+            chosen = values
+        else:
+            chosen = []
+            for position in (0, 1, 2, 3, len(values) // 4, len(values) // 2,
+                             (3 * len(values)) // 4, len(values) - 1):
+                byte = values[position]
+                if byte not in chosen:
+                    chosen.append(byte)
+        return [bytes((byte,)) for byte in chosen]
     if isinstance(node, Alternation):
         result: list[bytes] = []
         for part in node.parts:
@@ -273,6 +283,8 @@ def _node_samples(node, limit: int = 24) -> list[bytes]:
             })
         result = []
         child_samples = _node_samples(node.child, max(1, limit))
+        # Boundary-first: one representative per count before combinatorial
+        # expansion, so a high count (for example {2,6} -> 4/6) is not starved.
         for count in counts:
             if isinstance(node.child, CharSet):
                 reps = [sample[0] for sample in child_samples]
@@ -280,11 +292,6 @@ def _node_samples(node, limit: int = 24) -> list[bytes]:
                     result.append(bytes((reps[0],)) * count)
                     if len(reps) > 1 and count:
                         result.append(bytes(reps[i % len(reps)] for i in range(count)))
-                if len(reps) > 1 and count <= 4:
-                    for combination in itertools.product(reps, repeat=count):
-                        result.append(bytes(combination))
-                        if len(result) >= limit:
-                            break
             else:
                 for sample in child_samples[:4]:
                     result.append(sample * count)
@@ -292,6 +299,16 @@ def _node_samples(node, limit: int = 24) -> list[bytes]:
                         break
             if len(result) >= limit:
                 break
+        for count in counts:
+            if len(result) >= limit:
+                break
+            if isinstance(node.child, CharSet):
+                reps = [sample[0] for sample in child_samples]
+                if len(reps) > 1 and count <= 4:
+                    for combination in itertools.product(reps, repeat=count):
+                        result.append(bytes(combination))
+                        if len(result) >= limit:
+                            break
         unique: list[bytes] = []
         for sample in result:
             if sample not in unique:

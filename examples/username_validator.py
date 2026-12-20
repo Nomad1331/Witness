@@ -87,4 +87,12 @@ def long_new_validate(value: bytes) -> bool:
     return value == b"z" * 20
 
 
+def mac_old_like(value: bytes) -> bool:
+    return bool(re.fullmatch(rb"(?:[0-9A-Fa-f]{2}[:\-]){5}[0-9A-Fa-f]{2}", value, re.DOTALL))
+
+
+def mac_no_letter_drift(value: bytes) -> bool:
+    return mac_old_like(value) and not re.search(rb"[A-Fa-f]", value)
+
+
 print("noisy validator module imported")

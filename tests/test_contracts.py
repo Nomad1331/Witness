@@ -397,6 +397,20 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertEqual(decision.conformance_probes, 0)
         self.assertEqual(decision_json(decision)["conformance"]["status"], "NO_ELIGIBLE_PROBES")
 
+    def test_semantic_probes_cover_hex_letter_classes_on_mac_pattern(self):
+        pattern = "(?:[0-9A-Fa-f]{2}[:\\-]){5}[0-9A-Fa-f]{2}"
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = pattern
+        document["new"]["pattern"] = pattern
+        document["domain"]["pattern"] = "[0-9A-Fa-f:\\-]{0,17}"
+        document["old"]["validator"] = "examples.username_validator:mac_old_like"
+        document["new"]["validator"] = "examples.username_validator:mac_no_letter_drift"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "MISMATCH")
+        probe = decision.conformance_divergences[0].probe
+        self.assertTrue(any(byte in b"ABCDEFabcdef" for byte in probe))
+        self.assertGreater(decision.conformance_positive, 0)
+
 
 class ContractCliTests(unittest.TestCase):
     def setUp(self):
@@ -547,6 +561,7 @@ class ContractCliTests(unittest.TestCase):
             [check["status"] for check in payload["execution_checks"]],
             ["VERIFIED", "VERIFIED"],
         )
+        self.assertGreater(payload["conformance"]["positive_probes"], 0)
 
     def test_cli_noisy_json_stays_clean_and_unicode_plain_output_is_safe(self):
         document = contract_document(allow_narrowing=True)
