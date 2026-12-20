@@ -6,6 +6,7 @@ Run with: python -m witness.contracts migration.json [--json] [--emit-test PATH]
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import re
@@ -37,6 +38,19 @@ class MigrationContract:
     domain: str | None
     allow_narrowing: bool
     allow_widening: bool
+    old_validator: str | None = None
+    new_validator: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatorCheck:
+    direction: str
+    old_expected: bool
+    new_expected: bool
+    old_actual: bool | None
+    new_actual: bool | None
+    status: str
+    detail: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +59,7 @@ class ContractDecision:
     directions: DirectionalSearch
     decision: str
     violations: tuple[str, ...]
+    execution_checks: tuple[ValidatorCheck, ...] = ()
 
 
 def _section(document: dict[str, Any], key: str, required: bool = True) -> dict[str, Any] | None:
@@ -78,16 +93,29 @@ def parse_contract(document: object) -> MigrationContract:
         raise ContractError("[validator].name must contain printable ASCII only")
 
     patterns: dict[str, str | None] = {}
+    validator_refs: dict[str, str | None] = {"old": None, "new": None}
     for section_name in ("old", "new", "domain"):
         section = _section(document, section_name, required=section_name != "domain")
         if section is None:
             patterns[section_name] = None
             continue
-        _only_keys(section, {"pattern"}, f"[{section_name}]")
+        allowed = {"pattern", "validator"} if section_name in ("old", "new") else {"pattern"}
+        _only_keys(section, allowed, f"[{section_name}]")
         pattern = section.get("pattern")
         if not isinstance(pattern, str):
             raise ContractError(f"[{section_name}].pattern must be a string")
         patterns[section_name] = pattern
+        if section_name in ("old", "new") and "validator" in section:
+            reference = section["validator"]
+            if not isinstance(reference, str) or ":" not in reference:
+                raise ContractError(f"[{section_name}].validator must be 'module:function'")
+            module_name, _, attribute = reference.partition(":")
+            if not module_name.strip() or not attribute.strip():
+                raise ContractError(f"[{section_name}].validator must be 'module:function'")
+            validator_refs[section_name] = reference
+
+    if (validator_refs["old"] is None) != (validator_refs["new"] is None):
+        raise ContractError("validator adapters must be provided for both old and new")
 
     policy = _section(document, "policy")
     assert policy is not None
@@ -103,6 +131,8 @@ def parse_contract(document: object) -> MigrationContract:
         domain=patterns["domain"],
         allow_narrowing=policy["allow_narrowing"],
         allow_widening=policy["allow_widening"],
+        old_validator=validator_refs["old"],
+        new_validator=validator_refs["new"],
     )
 
 
@@ -121,6 +151,31 @@ def load_contract(path: str | Path) -> MigrationContract:
     except (OSError, UnicodeError, ValueError, RecursionError) as error:
         raise ContractError(f"cannot read contract {path!s}: {error}") from error
     return parse_contract(document)
+
+
+def _load_validator(reference: str):
+    module_name, _, attribute = reference.partition(":")
+    try:
+        target = importlib.import_module(module_name)
+    except Exception as error:
+        raise ContractError(f"cannot import validator {reference}: {type(error).__name__}: {error}") from error
+    for part in attribute.split("."):
+        if not part or not hasattr(target, part):
+            raise ContractError(f"validator {reference} has no attribute {part!r}")
+        target = getattr(target, part)
+    if not callable(target):
+        raise ContractError(f"validator {reference} is not callable")
+    return target
+
+
+def _call_validator(function, witness: bytes) -> tuple[bool | None, str | None]:
+    try:
+        result = function(witness)
+    except Exception as error:
+        return None, f"{type(error).__name__}: {error}"
+    if type(result) is not bool:
+        return None, f"returned {type(result).__name__}, expected bool"
+    return result, None
 
 
 def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMITS) -> ContractDecision:
@@ -149,7 +204,41 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
         decision = "UNDECIDED"
     else:
         decision = "PASS"
-    return ContractDecision(contract, directions, decision, tuple(violations))
+
+    execution_checks: list[ValidatorCheck] = []
+    if contract.old_validator is not None and contract.new_validator is not None:
+        old_validator = _load_validator(contract.old_validator)
+        new_validator = _load_validator(contract.new_validator)
+        for direction, outcome in (
+            ("old_only", directions.first_only),
+            ("new_only", directions.second_only),
+        ):
+            if outcome.status != "FOUND":
+                continue
+            witness = outcome.witness or b""
+            old_expected = direction == "old_only"
+            new_expected = direction == "new_only"
+            old_actual, old_error = _call_validator(old_validator, witness)
+            new_actual, new_error = _call_validator(new_validator, witness)
+            errors = [error for error in (old_error, new_error) if error is not None]
+            if errors:
+                status, detail = "ERROR", "; ".join(errors)
+            elif old_actual == old_expected and new_actual == new_expected:
+                status, detail = "VERIFIED", None
+            else:
+                status = "MISMATCH"
+                detail = (
+                    f"expected old={old_expected} new={new_expected}; "
+                    f"actual old={old_actual} new={new_actual}"
+                )
+            execution_checks.append(ValidatorCheck(
+                direction, old_expected, new_expected, old_actual, new_actual, status, detail
+            ))
+    if any(check.status != "VERIFIED" for check in execution_checks):
+        decision = "MISMATCH"
+    return ContractDecision(
+        contract, directions, decision, tuple(violations), tuple(execution_checks)
+    )
 
 
 def _identifier(name: str) -> str:
@@ -173,12 +262,33 @@ def generate_unittest(decision: ContractDecision) -> str:
         "# Each assertion is a concrete directional difference found by BFS.",
         "import re",
         "import unittest",
+    ]
+    has_validators = contract.old_validator is not None and contract.new_validator is not None
+    if has_validators:
+        lines.extend([
+            "import importlib",
+            "import os",
+            "import sys",
+            "sys.path.insert(0, os.getcwd())",
+            "",
+            "",
+            "def _load_validator(reference):",
+            "    module_name, attribute = reference.split(':', 1)",
+            "    target = importlib.import_module(module_name)",
+            "    for part in attribute.split('.'):",
+            "        target = getattr(target, part)",
+            "    return target",
+            "",
+            f"OLD_VALIDATOR = _load_validator({contract.old_validator!r})",
+            f"NEW_VALIDATOR = _load_validator({contract.new_validator!r})",
+        ])
+    lines.extend([
         "",
         "",
         f"class {class_name}(unittest.TestCase):",
         f"    OLD = re.compile({old_literal}, re.DOTALL)",
         f"    NEW = re.compile({new_literal}, re.DOTALL)",
-    ]
+    ])
     if contract.domain is not None:
         lines.append(f"    DOMAIN = re.compile({repr(contract.domain.encode('ascii'))}, re.DOTALL)")
     lines.extend(["", "    def _check_domain(self, value):", "        if hasattr(self, \"DOMAIN\"):"])
@@ -225,6 +335,17 @@ def generate_unittest(decision: ContractDecision) -> str:
                 "        self.assertIsNone(self.OLD.fullmatch(value))",
                 "        self.assertIsNone(self.NEW.fullmatch(value))",
             ])
+        if has_validators:
+            if direction == "old_only":
+                want_old, want_new = True, not contract.allow_narrowing
+            else:
+                want_old, want_new = False, contract.allow_widening
+            lines.append(
+                f"        self.{'assertTrue' if want_old else 'assertFalse'}(OLD_VALIDATOR(value))"
+            )
+            lines.append(
+                f"        self.{'assertTrue' if want_new else 'assertFalse'}(NEW_VALIDATOR(value))"
+            )
         lines.append("")
     if method_count == 0:
         lines.extend([
@@ -248,7 +369,7 @@ def _outcome_json(outcome: DirectionOutcome) -> dict[str, Any]:
 
 def decision_json(decision: ContractDecision) -> dict[str, Any]:
     contract = decision.contract
-    return {
+    payload = {
         "validator": contract.name,
         "decision": decision.decision,
         "old": contract.old,
@@ -266,6 +387,21 @@ def decision_json(decision: ContractDecision) -> dict[str, Any]:
         },
         "violations": list(decision.violations),
     }
+    if contract.old_validator is not None:
+        payload["validators"] = {"old": contract.old_validator, "new": contract.new_validator}
+    payload["execution_checks"] = [
+        {
+            "direction": check.direction,
+            "old_expected": check.old_expected,
+            "new_expected": check.new_expected,
+            "old_actual": check.old_actual,
+            "new_actual": check.new_actual,
+            "status": check.status,
+            **({"detail": check.detail} if check.detail is not None else {}),
+        }
+        for check in decision.execution_checks
+    ]
+    return payload
 
 
 def _positive_int(text: str) -> int:
@@ -296,7 +432,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m witness.contracts",
         description="Evaluate a validator migration contract and emit regression tests.",
-        epilog="Decision exit codes: 0 PASS, 1 BLOCKED, 2 invalid contract/pattern, 3 UNDECIDED, 4 INTERNAL.",
+        epilog="Decision exit codes: 0 PASS, 1 BLOCKED, 2 invalid contract/pattern, 3 UNDECIDED, 5 MISMATCH validator execution, 4 INTERNAL.",
     )
     parser.add_argument("contract", help="JSON contract file")
     parser.add_argument("--json", action="store_true", help="emit one machine-readable JSON result")
@@ -388,6 +524,8 @@ def main(argv: list[str] | None = None) -> int:
             f"Policy: allow_narrowing={str(contract.allow_narrowing).lower()}, "
             f"allow_widening={str(contract.allow_widening).lower()}"
         )
+        if contract.old_validator is not None:
+            print(f"Validator adapters: old={contract.old_validator}, new={contract.new_validator}")
         for label, outcome, allowed in (
             ("OLD_ONLY", directions.first_only, contract.allow_narrowing),
             ("NEW_ONLY", directions.second_only, contract.allow_widening),
@@ -402,9 +540,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{label}: UNDECIDED ({outcome.reason})")
         if decision.violations:
             print("Violation: " + ", ".join(decision.violations))
+        for check in decision.execution_checks:
+            print(
+                f"Execution {check.direction}: {check.status} "
+                f"(old={check.old_actual}, new={check.new_actual})"
+                + (f" {check.detail}" if check.detail is not None else "")
+            )
         if args.emit_test:
             print(f"Regression tests written: {args.emit_test}")
-    return {"PASS": 0, "BLOCKED": 1, "UNDECIDED": 3}[decision.decision]
+    return {"PASS": 0, "BLOCKED": 1, "UNDECIDED": 3, "MISMATCH": 5}[decision.decision]
 
 
 if __name__ == "__main__":

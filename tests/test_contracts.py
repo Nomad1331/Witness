@@ -176,6 +176,56 @@ class ContractEvaluationTests(unittest.TestCase):
             )
             self.assertEqual(finished.returncode, 0, finished.stderr)
 
+    def test_validator_adapters_verify_found_witnesses(self):
+        document = contract_document()
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        document["new"]["validator"] = "examples.username_validator:new_validate"
+        contract = parse_contract(document)
+        self.assertEqual(contract.old_validator, "examples.username_validator:old_validate")
+        decision = evaluate_contract(contract)
+        self.assertEqual(decision.decision, "BLOCKED")
+        self.assertEqual([check.status for check in decision.execution_checks], ["VERIFIED", "VERIFIED"])
+        self.assertEqual(decision.execution_checks[0].old_actual, True)
+        self.assertEqual(decision.execution_checks[0].new_actual, False)
+        self.assertEqual(decision.execution_checks[1].old_actual, False)
+        self.assertEqual(decision.execution_checks[1].new_actual, True)
+
+    def test_validator_adapter_mismatch_is_not_a_policy_pass(self):
+        document = contract_document()
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        document["new"]["validator"] = "examples.username_validator:drift_new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "MISMATCH")
+        self.assertTrue(any(check.status == "MISMATCH" for check in decision.execution_checks))
+        self.assertTrue(all(check.detail for check in decision.execution_checks if check.status == "MISMATCH"))
+
+    def test_validator_refs_must_be_paired_and_shaped(self):
+        document = contract_document()
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        with self.assertRaises(ContractError):
+            parse_contract(document)
+        document["new"]["validator"] = "not-a-module-ref"
+        with self.assertRaises(ContractError):
+            parse_contract(document)
+
+    def test_generated_validator_backed_tests_pass_for_allowed_policy(self):
+        document = contract_document(allow_narrowing=True)
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        document["new"]["validator"] = "examples.username_validator:new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "PASS")
+        source = generate_unittest(decision)
+        self.assertIn("OLD_VALIDATOR = _load_validator", source)
+        self.assertIn("assertTrue(OLD_VALIDATOR(value))", source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "validator_test.py"
+            path.write_text(source, encoding="utf-8")
+            finished = subprocess.run(
+                [sys.executable, str(path)], cwd=REPO_ROOT,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+
     def test_generated_unittest_is_executable_and_checks_both_sides(self):
         decision = evaluate_contract(parse_contract(contract_document(allow_narrowing=True)))
         source = generate_unittest(decision)
@@ -333,6 +383,18 @@ class ContractCliTests(unittest.TestCase):
         self.assertEqual(write_error.returncode, 2)
         self.assertEqual(json.loads(write_error.stdout)["decision"], "INVALID")
         self.assertIn("cannot write test file", json.loads(write_error.stdout)["error"])
+
+    def test_cli_repository_example_checks_actual_validator_functions(self):
+        result = run_contract(str(REPO_ROOT / "examples" / "username-migration.json"), "--json")
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["decision"], "BLOCKED")
+        self.assertEqual(payload["validators"]["old"], "examples.username_validator:old_validate")
+        self.assertEqual(payload["validators"]["new"], "examples.username_validator:new_validate")
+        self.assertEqual(
+            [check["status"] for check in payload["execution_checks"]],
+            ["VERIFIED", "VERIFIED"],
+        )
 
 
 if __name__ == "__main__":

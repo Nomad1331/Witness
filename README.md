@@ -6,7 +6,7 @@ When a validator regex changes, Witness tells you what changed: inputs the new v
 
 Use **`--directions`** for both regression directions, **`--within PATTERN`** to ask which differences reach the inputs your program actually accepts, and **`--printable`** for a shortest witness a person can type. The default global verdict is unchanged.
 
-**Migration contracts turn that report into a CI decision:** declare the old pattern, new pattern, permitted input domain, and whether widening or narrowing is allowed. Witness returns `PASS`, `BLOCKED`, or `UNDECIDED` with a non-zero exit for a policy violation, and can write an executable `unittest` module from the witnesses.
+**Migration contracts turn that report into a CI decision:** declare the old pattern, new pattern, permitted input domain, and whether widening or narrowing is allowed. Witness returns `PASS`, `BLOCKED`, or `UNDECIDED` with a non-zero exit for a policy violation, and can write an executable `unittest` module from the witnesses. Contracts can also name **the actual old and new Python validator callables**; Witness executes both on every found witness and refuses to trust the contract on a mismatch.
 
 ![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; the printable scope finds b'a '; directions report old-only b'aa' and new-only b'aaaaaa'; a hard pair returns UNDECIDED.](docs/demo.gif)
 
@@ -104,8 +104,8 @@ Declare the migration's intent explicitly in a JSON contract (JSON keeps Python 
 ```json
 {
   "validator": {"name": "username"},
-  "old": {"pattern": "[a-z]{2,5}"},
-  "new": {"pattern": "[a-z]{3,6}"},
+  "old": {"pattern": "[a-z]{2,5}", "validator": "examples.username_validator:old_validate"},
+  "new": {"pattern": "[a-z]{3,6}", "validator": "examples.username_validator:new_validate"},
   "domain": {"pattern": "[a-z]{2,6}"},
   "policy": {"allow_widening": true, "allow_narrowing": false}
 }
@@ -124,15 +124,18 @@ Old pattern: [a-z]{2,5}
 New pattern: [a-z]{3,6}
 Domain pattern: [a-z]{2,6}
 Policy: allow_narrowing=false, allow_widening=true
+Validator adapters: old=examples.username_validator:old_validate, new=examples.username_validator:new_validate
 OLD_ONLY: b'aa' (2 bytes) NOT ALLOWED
 NEW_ONLY: b'aaaaaa' (6 bytes) allowed
 Violation: UNEXPECTED_NARROWING
+Execution old_only: VERIFIED (old=True, new=False)
+Execution new_only: VERIFIED (old=False, new=True)
 Regression tests written: examples\username_migration_test.py
 ```
 
-Exit codes: **0 `PASS`**, **1 `BLOCKED`**, **2 invalid contract/pattern**, **3 `UNDECIDED`**, **4 internal error**. `BLOCKED` takes precedence over `UNDECIDED` when a finding already violates policy. A missing `[domain]` means all byte strings; both policy booleans must be explicitly present. `--json` gives the decision, both directional outcomes and violations.
+Exit codes: **0 `PASS`**, **1 `BLOCKED`**, **2 invalid contract/pattern**, **3 `UNDECIDED`**, **5 `MISMATCH`** (a real validator raised, returned non-bool, or disagreed with its declared pattern on a witness), **4 internal error**. `BLOCKED` takes precedence over `UNDECIDED` when a finding already violates policy. A missing domain means all byte strings; both policy booleans must be explicitly present. `--json` gives the decision, both directional outcomes, violations and per-witness execution checks.
 
-Generated tests are policy-aware: an allowed direction asserts the observed difference; a blocked direction asserts the behaviour the policy expects (so the generated test for the example fails on `test_1_old_only_narrowing` until the narrowing is fixed). The generated module uses Python `re` and `unittest` and can also run under pytest. See [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
+Generated tests are policy-aware: an allowed direction asserts the observed difference; a blocked direction asserts the behaviour the policy expects (so the generated test for the example fails on `test_1_old_only_narrowing` until the narrowing is fixed). When adapters are supplied, generated tests also import and call the **actual validator functions**. The generated module uses Python `re` and `unittest` and can also run under pytest. See [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 
 ## Scope a witness to real inputs
 
@@ -311,13 +314,13 @@ Code map:
 
 ## How we tried to break it
 
-Current suite: **126 tests**, run with one command:
+Current suite: **131 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-20 on Windows / Python 3.12.9: **126 tests, OK in 67.904s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **131 tests, OK in 67.435s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -327,8 +330,8 @@ Measured on 2026-12-20 on Windows / Python 3.12.9: **126 tests, OK in 67.904s**.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
 - **Directional migration reports:** unit tests for `--directions` cover the range-change example (`b'aa'` old-only, `b'aaaaaa'` new-only), one-sided differences, scope filtering per direction, high-byte directions, empty-string/empty-language scopes, partial `UNDECIDED` when a budget ends after one direction is found, and replay wiring; CLI tests cover plain and JSON reports and scope-budget isolation.
-- **Migration contracts and generated policy-conformance tests:** 21 tests cover the strict JSON schema (duplicate keys, printable-ASCII names), `BLOCKED`/`PASS`/`UNDECIDED` policy decisions, JSON error paths including adversarial int-limit and deeply nested JSON, CLI exit codes, generated `unittest` modules compiling and running with `re.DOTALL`, allowed-direction passing tests, blocked-direction failing tests, and independent replay budgets. Contract mutants cover policy, adversarial JSON and generation/replay regressions.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **22** plausible mutations across parser, engine, scope/direction/contract search and CLI, and runs the full suite. A red result counts only with a completed `Ran 126 tests` and `FAILED (` summary. **Baseline PASS; 22/22 mutants killed** (full run about twenty-six minutes on the development machine).
+- **Migration contracts and generated policy-conformance tests:** 26 tests cover the strict JSON schema (duplicate keys, printable-ASCII names), `BLOCKED`/`PASS`/`UNDECIDED` policy decisions, JSON error paths including adversarial int-limit and deeply nested JSON, CLI exit codes, generated `unittest` modules compiling and running with `re.DOTALL`, allowed-direction passing tests, blocked-direction failing tests, independent replay budgets, actual validator execution (`VERIFIED`/`MISMATCH`), and validator-backed generated tests. Contract mutants cover policy, adversarial JSON, validator-mismatch enforcement and generation/replay regressions.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **23** plausible mutations across parser, engine, scope/direction/contract search and CLI, and runs the full suite. A red result counts only with a completed `Ran 131 tests` and `FAILED (` summary. **Baseline PASS; 23/23 mutants killed** (full run about thirty minutes on the development machine).
 - **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `981468b`, 126 tests) passed all six jobs, including the metrics consistency check.
 - **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-, 71-, and 9-mutant values plus a mixed current/stale paragraph and requires rejection. CI runs the check.
 

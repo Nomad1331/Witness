@@ -164,6 +164,12 @@ MUTATIONS = (
         "    except (OSError, UnicodeError, ValueError, RecursionError) as error:",
         "    except (OSError, UnicodeError, json.JSONDecodeError) as error:",
     ),
+    Mutation(
+        "validator_execution_mismatch_ignored",
+        "witness/contracts.py",
+        "    if any(check.status != \"VERIFIED\" for check in execution_checks):\n        decision = \"MISMATCH\"",
+        "    if False:\n        decision = \"MISMATCH\"",
+    ),
 )
 
 
@@ -171,6 +177,7 @@ def _copy_clean(destination: Path) -> None:
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
     shutil.copytree(ROOT / "witness", destination / "witness", ignore=ignore)
     shutil.copytree(ROOT / "tests", destination / "tests", ignore=ignore)
+    shutil.copytree(ROOT / "examples", destination / "examples", ignore=ignore)
 
 
 def _run_suite(directory: Path) -> tuple[int, str, float]:

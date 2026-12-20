@@ -28,3 +28,5 @@ jobs:
         run: python tools/check_claims.py --self-test
       - name: Check README, claims ledger and verification record agree
         run: python tools/check_claims.py
+      - name: Demonstrate the migration policy gate
+        run: python tools/migration_gate_demo.py

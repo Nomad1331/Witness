@@ -3,6 +3,21 @@
 # Each assertion is a concrete directional difference found by BFS.
 import re
 import unittest
+import importlib
+import os
+import sys
+sys.path.insert(0, os.getcwd())
+
+
+def _load_validator(reference):
+    module_name, attribute = reference.split(':', 1)
+    target = importlib.import_module(module_name)
+    for part in attribute.split('.'):
+        target = getattr(target, part)
+    return target
+
+OLD_VALIDATOR = _load_validator('examples.username_validator:old_validate')
+NEW_VALIDATOR = _load_validator('examples.username_validator:new_validate')
 
 
 class TestUsernameMigration(unittest.TestCase):
@@ -20,12 +35,16 @@ class TestUsernameMigration(unittest.TestCase):
         # BLOCKED narrowing: policy expects NEW to still accept.
         self.assertIsNotNone(self.OLD.fullmatch(value))
         self.assertIsNotNone(self.NEW.fullmatch(value))
+        self.assertTrue(OLD_VALIDATOR(value))
+        self.assertTrue(NEW_VALIDATOR(value))
 
     def test_2_new_only_widening(self):
         value = b'aaaaaa'  # new_only
         self._check_domain(value)
         self.assertIsNotNone(self.NEW.fullmatch(value))
         self.assertIsNone(self.OLD.fullmatch(value))
+        self.assertFalse(OLD_VALIDATOR(value))
+        self.assertTrue(NEW_VALIDATOR(value))
 
 
 if __name__ == "__main__":

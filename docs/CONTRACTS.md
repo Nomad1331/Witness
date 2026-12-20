@@ -12,8 +12,8 @@ parser dependency; the field structure mirrors `[validator]`, `[old]`,
 ```json
 {
   "validator": {"name": "username"},
-  "old": {"pattern": "[a-z]{2,5}"},
-  "new": {"pattern": "[a-z]{3,6}"},
+  "old": {"pattern": "[a-z]{2,5}", "validator": "examples.username_validator:old_validate"},
+  "new": {"pattern": "[a-z]{3,6}", "validator": "examples.username_validator:new_validate"},
   "domain": {"pattern": "[a-z]{2,6}"},
   "policy": {"allow_widening": true, "allow_narrowing": false}
 }
@@ -24,6 +24,12 @@ parser dependency; the field structure mirrors `[validator]`, `[old]`,
   source-comment injection and platform encoding failures.
 - `old.pattern` and `new.pattern` are required strings in the supported
   fragment. Position matters: old is pattern 1, new is pattern 2.
+- `old.validator` and `new.validator` are optional **pairwise** `module:function`
+  references to actual Python validator callables. Both must be supplied or
+  neither. Each is called with the raw `bytes` witness and must return a real
+  `bool`; an exception or non-bool return is a `MISMATCH`. This executes the
+  application's old/new validator code on the witnesses instead of trusting
+  the regex declarations alone.
 - `domain.pattern` is optional. If absent, the domain is all byte strings.
   If present, both directional searches are restricted to that language.
 - `policy.allow_narrowing` and `policy.allow_widening` must both be explicit
@@ -49,7 +55,14 @@ rejects) and `NEW_ONLY` is a widening (new accepts, old rejects).
 `BLOCKED` if there is at least one violation (even if the other direction is
 `UNDECIDED`); otherwise `UNDECIDED` if any direction is unresolved; otherwise
 `PASS`. A policy violation is proven by a found in-scope witness, so
-`BLOCKED` is sound. `UNDECIDED` is never reported as `PASS`.
+`BLOCKED` is sound. `UNDECIDED` is never reported as `PASS`. When validators
+are supplied, every FOUND witness is executed against both actual validator
+functions: old must return true and new false for `OLD_ONLY`, and the reverse
+for `NEW_ONLY`. If either actual result disagrees with its declared pattern,
+raises, or returns a non-bool, the decision is **`MISMATCH`** (exit 5),
+overriding PASS/BLOCKED/UNDECIDED because the contract description and the
+actual implementation disagree on a concrete witness. `NONE`/`UNDECIDED`
+directions are not independently proven against the callables.
 
 Exit codes: **0 `PASS`**, **1 `BLOCKED`**, **2 invalid contract or pattern**,
 **3 `UNDECIDED`**, **4 internal error**. `--json` prints one object on
@@ -61,6 +74,9 @@ main CLI), and `violations`. Invalid contract/pattern with `--json` emits
 `{"decision":"INTERNAL_ERROR","message":...}` when `--json` is present.
 Argparse usage errors (missing positional, unknown flag, invalid integer)
 remain plain usage text on stderr, as in the main CLI.
+**5 `MISMATCH`** covers validator execution disagreement/errors; the JSON
+payload records `validators` and per-witness `execution_checks` with
+`status` (`VERIFIED`/`MISMATCH`/`ERROR`), expected/actual booleans and detail.
 
 ## Generated policy-conformance tests
 
@@ -70,6 +86,11 @@ Witness's byte semantics where `.` also matches newline:
 
 - Every `FOUND` direction contributes one concrete method with the exact
   witness and domain assertion.
+- When `validator` adapters are declared, the generated module imports and
+  calls the actual old/new validator functions on the witness and asserts the
+  same policy-expected booleans as the regex assertions. It inserts the
+  current working directory on `sys.path` before importing, so run it from
+  the project root (or install the module normally).
 - An **allowed** direction asserts the observed allowed difference.
 - A **blocked** direction asserts the behaviour the declared policy expects,
   so the generated test fails against the offending new validator until the
@@ -104,7 +125,10 @@ budget, so a longer allowed witness cannot demote a shorter proven violation
 to `UNDECIDED`. A budget cap yields `UNDECIDED` (exit 3) unless a proven
 violation already makes the decision `BLOCKED` (exit 1). The contract command
 is a separate module, so the existing main-CLI argument grammar and global
-EQUIVALENT/DIFFERENT contract are unchanged.
+EQUIVALENT/DIFFERENT contract are unchanged. The repository's
+`examples/username_validator.py` is an importable example application
+validator pair; `tools/migration_gate_demo.py` is the CI-gate demonstration
+used by the test workflow.
 
 ## Limits and honesty
 
