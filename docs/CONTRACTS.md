@@ -56,7 +56,11 @@ Exit codes: **0 `PASS`**, **1 `BLOCKED`**, **2 invalid contract or pattern**,
 success with `decision`, the contract fields, `directions` (same shape as the
 main CLI), and `violations`. Invalid contract/pattern with `--json` emits
 `{"decision":"INVALID","error":...}`; compile-time resource exhaustion emits
-`{"decision":"UNDECIDED","resource":...,"message":...}`.
+`{"decision":"UNDECIDED","resource":...,"message":...}`. Write errors emit
+`{"decision":"INVALID","error":...}` and internal errors emit
+`{"decision":"INTERNAL_ERROR","message":...}` when `--json` is present.
+Argparse usage errors (missing positional, unknown flag, invalid integer)
+remain plain usage text on stderr, as in the main CLI.
 
 ## Generated policy-conformance tests
 

@@ -11,7 +11,7 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 125 tests in 52.617s
+Ran 126 tests in 67.904s
 OK
 ```
 
@@ -38,41 +38,42 @@ The suite contains:
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 125.
+machine-dependent; the completed test count at this record is 126.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (60.49s, 125 tests)
-01 dot_only_matches_NUL: KILLED (52.46s; FAILED (failures=470))
-02 required_repeat_copies_dropped: KILLED (52.83s; FAILED (failures=262, errors=1))
-03 optional_repeat_copies_dropped: KILLED (48.19s; FAILED (failures=133, errors=1))
-04 witness_path_not_reversed: KILLED (57.96s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (56.83s; FAILED (failures=52, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (61.55s; FAILED (failures=20))
-07 diff_acceptance_check_removed: KILLED (55.16s; FAILED (failures=164))
-08 newline_escape_decodes_to_vertical_tab: KILLED (60.12s; FAILED (failures=113))
-09 start_epsilon_closure_omitted: KILLED (40.55s; FAILED (failures=1327, errors=2))
-10 negated_class_ignores_negation: KILLED (61.19s; FAILED (failures=208))
-11 reversed_class_range_accepted: KILLED (56.92s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (58.23s; FAILED (failures=17))
-13 highest_byte_dfa_transition_dropped: KILLED (57.32s; FAILED (failures=3))
-14 witness_replay_work_uncharged: KILLED (61.93s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (54.88s; FAILED (failures=3, errors=4))
-16 new_only_direction_ignored: KILLED (60.67s; FAILED (failures=18, errors=1))
-17 scoped_witness_synthesized_despite_undecided_direction: KILLED (57.35s; FAILED (failures=1))
-18 contract_narrowing_policy_ignored: KILLED (62.45s; FAILED (failures=4))
-19 contract_undecided_treated_as_pass: KILLED (57.96s; FAILED (failures=2))
-20 contract_generated_tests_without_dotall: KILLED (57.98s; FAILED (failures=1))
-21 directional_replay_shares_work_budget: KILLED (67.21s; FAILED (failures=3))
-SUMMARY: 21/21 mutants killed; ALL GOOD; 1260.7s
+CONTROL baseline: PASS (74.52s, 126 tests)
+01 dot_only_matches_NUL: KILLED (60.95s; FAILED (failures=470))
+02 required_repeat_copies_dropped: KILLED (63.75s; FAILED (failures=262, errors=1))
+03 optional_repeat_copies_dropped: KILLED (56.48s; FAILED (failures=133, errors=1))
+04 witness_path_not_reversed: KILLED (67.78s; FAILED (failures=4, errors=35))
+05 empty_string_difference_never_checked: KILLED (63.84s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (71.89s; FAILED (failures=20))
+07 diff_acceptance_check_removed: KILLED (61.94s; FAILED (failures=164))
+08 newline_escape_decodes_to_vertical_tab: KILLED (73.40s; FAILED (failures=113))
+09 start_epsilon_closure_omitted: KILLED (49.41s; FAILED (failures=1327, errors=2))
+10 negated_class_ignores_negation: KILLED (74.51s; FAILED (failures=208))
+11 reversed_class_range_accepted: KILLED (65.85s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (68.29s; FAILED (failures=17))
+13 highest_byte_dfa_transition_dropped: KILLED (64.60s; FAILED (failures=3))
+14 witness_replay_work_uncharged: KILLED (77.01s; FAILED (failures=1))
+15 scope_acceptance_ignored: KILLED (63.91s; FAILED (failures=3, errors=4))
+16 new_only_direction_ignored: KILLED (68.94s; FAILED (failures=18, errors=1))
+17 scoped_witness_synthesized_despite_undecided_direction: KILLED (64.96s; FAILED (failures=1))
+18 contract_narrowing_policy_ignored: KILLED (73.15s; FAILED (failures=4))
+19 contract_undecided_treated_as_pass: KILLED (66.10s; FAILED (failures=2))
+20 contract_generated_tests_without_dotall: KILLED (73.04s; FAILED (failures=1))
+21 directional_replay_shares_work_budget: KILLED (64.45s; FAILED (failures=3))
+22 contract_adversarial_json_decode_untyped: KILLED (76.08s; FAILED (failures=2))
+SUMMARY: 22/22 mutants killed; ALL GOOD; 1545.3s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 125 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 126 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -151,6 +152,13 @@ changes are claimed here. Those changes were:
   budget so a proven violation is not demoted by the other direction's replay.
   Added regression tests for all of these plus a direct partial-synthesis
   guard, giving 20 contract tests / 125 total and 21 mutants.
+- adversarial JSON audit fix (v1.3.1): CPython's JSON decoder can raise
+  `ValueError` (4301-digit int limit) or `RecursionError` (deep nesting)
+  rather than `JSONDecodeError`; `load_contract` now catches both and returns
+  typed `ContractError` (exit 2, JSON `INVALID` when requested), not an
+  uncaught traceback with exit 1. `--json` also covers test-file write errors
+  and internal errors. New test gives 21 contract tests / 126 total and 22
+  mutants.
 
 ## 5. Reproduce
 
@@ -163,7 +171,7 @@ python tools/mutation_probe.py
 python -m witness --help
 ```
 
-`tools/mutation_probe.py` needs no external packages but takes roughly twenty-one
+`tools/mutation_probe.py` needs no external packages but takes roughly twenty-six
 minutes because it runs the full suite once per mutant. The extra probes
 described by reviewers were exploratory; they are not counted as repository
 test claims. Reproducible in-repo oracle claims are the fixed-seed tests in

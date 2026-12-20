@@ -118,7 +118,7 @@ def load_contract(path: str | Path) -> MigrationContract:
     try:
         text = Path(path).read_text(encoding="utf-8")
         document = json.loads(text, object_pairs_hook=unique_object)
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, ValueError, RecursionError) as error:
         raise ContractError(f"cannot read contract {path!s}: {error}") from error
     return parse_contract(document)
 
@@ -353,14 +353,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"UNDECIDED ({error.resource}): {error.message}")
         return 3
     except InternalInvariantError as error:
-        print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"decision": "INTERNAL_ERROR", "message": error.message}, sort_keys=True))
+        else:
+            print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
         return 4
 
     if args.emit_test:
         try:
             _write_text_atomic(args.emit_test, generate_unittest(decision))
         except OSError as error:
-            print(f"cannot write test file {args.emit_test!s}: {error}", file=sys.stderr)
+            if args.json:
+                print(json.dumps({
+                    "decision": "INVALID",
+                    "error": f"cannot write test file {args.emit_test!s}: {error}",
+                }, sort_keys=True))
+            else:
+                print(f"cannot write test file {args.emit_test!s}: {error}", file=sys.stderr)
             return 2
 
     if args.json:

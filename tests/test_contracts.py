@@ -305,6 +305,35 @@ class ContractCliTests(unittest.TestCase):
         self.assertEqual(payload["decision"], "BLOCKED")
         self.assertEqual(payload["violations"], ["UNEXPECTED_WIDENING"])
 
+    def test_cli_adversarial_json_and_write_errors_stay_typed(self):
+        huge = self.temp / "huge.json"
+        huge.write_text(
+            '{"validator":{"name":"x"},"old":{"pattern":"a"},"new":{"pattern":"b"},'
+            '"policy":{"allow_narrowing":' + "9" * 4301 + ',"allow_widening":false}}',
+            encoding="utf-8",
+        )
+        deep = self.temp / "deep.json"
+        deep.write_text(
+            '{"validator":{"name":' + "[" * 5000 + "0" + "]" * 5000
+            + '},"old":{"pattern":"a"},"new":{"pattern":"b"},'
+            '"policy":{"allow_narrowing":false,"allow_widening":false}}',
+            encoding="utf-8",
+        )
+        for path in (huge, deep):
+            with self.subTest(path=path.name):
+                result = run_contract(str(path), "--json")
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(json.loads(result.stdout)["decision"], "INVALID")
+                self.assertEqual(result.stderr, "")
+
+        missing_parent = self.temp / "missing-dir" / "generated.py"
+        write_error = run_contract(
+            str(self.contract_path), "--json", "--emit-test", str(missing_parent)
+        )
+        self.assertEqual(write_error.returncode, 2)
+        self.assertEqual(json.loads(write_error.stdout)["decision"], "INVALID")
+        self.assertIn("cannot write test file", json.loads(write_error.stdout)["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

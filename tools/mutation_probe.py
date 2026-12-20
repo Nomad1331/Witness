@@ -158,6 +158,12 @@ MUTATIONS = (
         "            verify_work = _WorkBudget(limits.max_work_units)",
         "            verify_work = work",
     ),
+    Mutation(
+        "contract_adversarial_json_decode_untyped",
+        "witness/contracts.py",
+        "    except (OSError, UnicodeError, ValueError, RecursionError) as error:",
+        "    except (OSError, UnicodeError, json.JSONDecodeError) as error:",
+    ),
 )
 
 
