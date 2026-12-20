@@ -27,7 +27,7 @@ class CliContractTests(unittest.TestCase):
     def test_version_and_help(self):
         version = run_cli("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("witness 1.5.1", version.stdout)
+        self.assertIn("witness 1.5.2", version.stdout)
         help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("Exit status", help_result.stdout)

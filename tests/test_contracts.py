@@ -369,6 +369,11 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertEqual(decision.decision, "MISMATCH")
         self.assertEqual(decision.conformance_divergences[0].probe, b"abc")
 
+        document["new"]["validator"] = "examples.username_validator:selective_abcd_new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "MISMATCH")
+        self.assertEqual(decision.conformance_divergences[0].probe, b"abcd")
+
         document["old"]["pattern"] = "z{20}"
         document["new"]["pattern"] = "z{20}"
         document["domain"]["pattern"] = "z{20}"
@@ -384,7 +389,7 @@ class ContractEvaluationTests(unittest.TestCase):
         document = contract_document(allow_narrowing=True)
         document["old"]["pattern"] = literal
         document["new"]["pattern"] = literal
-        document["domain"]["pattern"] = literal
+        document["domain"]["pattern"] = "[^\\x00-\\xff]"
         document["old"]["validator"] = "examples.username_validator:long_old_validate"
         document["new"]["validator"] = "examples.username_validator:long_new_validate"
         decision = evaluate_contract(parse_contract(document))

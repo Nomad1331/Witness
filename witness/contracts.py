@@ -27,6 +27,7 @@ from .automata import (
 )
 from .errors import InternalInvariantError, PatternError, ResourceLimit
 from .limits import DEFAULT_LIMITS, Limits
+from .parser import Alternation, CharSet, Concat, Empty, Repeat, parse
 
 
 class ContractError(ValueError):
@@ -76,6 +77,7 @@ class ContractDecision:
     execution_checks: tuple[ValidatorCheck, ...] = ()
     conformance_probes: int = 0
     conformance_divergences: tuple[ConformanceDivergence, ...] = ()
+    conformance_positive: int = 0
 
 
 def _section(document: dict[str, Any], key: str, required: bool = True) -> dict[str, Any] | None:
@@ -227,6 +229,79 @@ def _call_validator(function, witness: bytes) -> tuple[bool | None, str | None]:
     return result, None
 
 
+def _node_samples(node, limit: int = 24) -> list[bytes]:
+    """Small deterministic, semantically valid samples from the parsed AST."""
+
+    if isinstance(node, Empty):
+        return [b""]
+    if isinstance(node, CharSet):
+        return [bytes((byte,)) for byte in range(256) if node.mask & (1 << byte)][:4]
+    if isinstance(node, Alternation):
+        result: list[bytes] = []
+        for part in node.parts:
+            for sample in _node_samples(part, limit):
+                if sample not in result:
+                    result.append(sample)
+                if len(result) >= limit:
+                    return result
+        return result
+    if isinstance(node, Concat):
+        result = [b""]
+        for part in node.parts:
+            samples = _node_samples(part, limit)
+            extended: list[bytes] = []
+            for prefix in result:
+                for sample in samples[:8]:
+                    extended.append(prefix + sample)
+                    if len(extended) >= limit:
+                        break
+                if len(extended) >= limit:
+                    break
+            result = extended
+            if not result:
+                break
+        return result[:limit]
+    if isinstance(node, Repeat):
+        if node.high is None:
+            counts = [node.low, node.low + 1, node.low + 2]
+        else:
+            counts = sorted({
+                node.low,
+                min(node.low + 1, node.high),
+                min(node.low + 2, node.high),
+                node.high if node.high <= 64 else min(node.high, node.low + 2),
+            })
+        result = []
+        child_samples = _node_samples(node.child, max(1, limit))
+        for count in counts:
+            if isinstance(node.child, CharSet):
+                reps = [sample[0] for sample in child_samples]
+                if reps:
+                    result.append(bytes((reps[0],)) * count)
+                    if len(reps) > 1 and count:
+                        result.append(bytes(reps[i % len(reps)] for i in range(count)))
+                if len(reps) > 1 and count <= 4:
+                    for combination in itertools.product(reps, repeat=count):
+                        result.append(bytes(combination))
+                        if len(result) >= limit:
+                            break
+            else:
+                for sample in child_samples[:4]:
+                    result.append(sample * count)
+                    if len(result) >= limit:
+                        break
+            if len(result) >= limit:
+                break
+        unique: list[bytes] = []
+        for sample in result:
+            if sample not in unique:
+                unique.append(sample)
+            if len(unique) >= limit:
+                break
+        return unique
+    return []
+
+
 def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[bytes]:
     """Deterministic boundary-biased probes; bounded evidence, never a proof."""
 
@@ -277,6 +352,13 @@ def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[b
             for group in match.groups():
                 if group and group.isdigit():
                     max_length = max(max_length, min(int(group) + 2, 128))
+    for pattern in patterns:
+        try:
+            node = parse(pattern)
+        except Exception:
+            continue
+        for probe in _node_samples(node, limit=96):
+            add(probe)
     add(b"")
     for byte in ordered:
         add(bytes((byte,)))
@@ -351,6 +433,7 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
     if any(check.status != "VERIFIED" for check in execution_checks):
         decision = "MISMATCH"
     conformance_probes = 0
+    conformance_positive = 0
     conformance_divergences: list[ConformanceDivergence] = []
     if (
         contract.old_validator is not None
@@ -372,6 +455,8 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
             conformance_probes += 1
             old_expected = bool(old_declared.fullmatch(probe))
             new_expected = bool(new_declared.fullmatch(probe))
+            if old_expected or new_expected:
+                conformance_positive += 1
             old_actual, old_error = _call_validator(old_validator, probe)
             new_actual, new_error = _call_validator(new_validator, probe)
             errors = [error for error in (old_error, new_error) if error is not None]
@@ -398,6 +483,7 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
         tuple(execution_checks),
         conformance_probes,
         tuple(conformance_divergences),
+        conformance_positive,
     )
 
 
@@ -567,6 +653,7 @@ def decision_json(decision: ContractDecision) -> dict[str, Any]:
     if contract.old_validator is not None:
         payload["conformance"] = {
             "probes_checked": decision.conformance_probes,
+            "positive_probes": decision.conformance_positive,
             "status": (
                 "DIVERGENCE"
                 if decision.conformance_divergences
@@ -749,7 +836,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(
                     f"Conformance: no divergence observed across "
-                    f"{decision.conformance_probes} deterministic probes (not a proof)."
+                    f"{decision.conformance_probes} deterministic probes "
+                    f"({decision.conformance_positive} accepted by a declared pattern; not a proof)."
                 )
         if args.emit_test:
             print(f"Regression tests written: {args.emit_test}")

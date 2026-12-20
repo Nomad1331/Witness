@@ -67,7 +67,7 @@ Validator adapters: old=case_studies.validators_mac.adapters:old_validate, new=c
 OLD_ONLY: b'00-00-00-00-00:00' (17 bytes) allowed
 NEW_ONLY: NONE
 Execution old_only: VERIFIED (old=True, new=False)
-Conformance: no divergence observed across 512 deterministic probes (not a proof).
+Conformance: no divergence observed across 512 deterministic probes (64 accepted by a declared pattern; not a proof).
 ```
 
 The shortest old-only witness is the 17-byte mixed-separator address

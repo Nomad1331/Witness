@@ -11,7 +11,7 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 140 tests in 140.849s
+Ran 140 tests in 52.076s
 OK
 ```
 
@@ -46,33 +46,33 @@ machine-dependent; the completed test count at this record is 140.
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (42.71s, 140 tests)
-01 dot_only_matches_NUL: KILLED (125.88s; FAILED (failures=470))
-02 required_repeat_copies_dropped: KILLED (107.71s; FAILED (failures=267, errors=1))
-03 optional_repeat_copies_dropped: KILLED (86.72s; FAILED (failures=136, errors=1))
-04 witness_path_not_reversed: KILLED (118.41s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (96.09s; FAILED (failures=52, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (115.98s; FAILED (failures=20))
-07 diff_acceptance_check_removed: KILLED (89.87s; FAILED (failures=164))
-08 newline_escape_decodes_to_vertical_tab: KILLED (111.45s; FAILED (failures=113))
-09 start_epsilon_closure_omitted: KILLED (71.35s; FAILED (failures=1332, errors=2))
-10 negated_class_ignores_negation: KILLED (109.67s; FAILED (failures=208))
-11 reversed_class_range_accepted: KILLED (92.65s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (106.29s; FAILED (failures=17))
-13 highest_byte_dfa_transition_dropped: KILLED (94.27s; FAILED (failures=3))
-14 witness_replay_work_uncharged: KILLED (111.85s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (91.85s; FAILED (failures=3, errors=4))
-16 new_only_direction_ignored: KILLED (106.57s; FAILED (failures=21, errors=1))
-17 scoped_witness_synthesized_despite_undecided_direction: KILLED (93.54s; FAILED (failures=1))
-18 contract_narrowing_policy_ignored: KILLED (113.12s; FAILED (failures=6))
-19 contract_undecided_treated_as_pass: KILLED (95.38s; FAILED (failures=2))
-20 contract_generated_tests_without_dotall: KILLED (113.18s; FAILED (failures=1))
-21 directional_replay_shares_work_budget: KILLED (91.58s; FAILED (failures=3))
-22 contract_adversarial_json_decode_untyped: KILLED (115.54s; FAILED (failures=2))
-23 validator_execution_mismatch_ignored: KILLED (93.33s; FAILED (failures=4))
-24 validator_nonbool_return_accepted: KILLED (110.83s; FAILED (failures=1))
-25 validator_conformance_divergence_ignored: KILLED (96.45s; FAILED (failures=3))
-SUMMARY: 25/25 mutants killed; ALL GOOD; 2603.3s
+CONTROL baseline: PASS (40.70s, 140 tests)
+01 dot_only_matches_NUL: KILLED (39.69s; FAILED (failures=470))
+02 required_repeat_copies_dropped: KILLED (28.81s; FAILED (failures=267, errors=1))
+03 optional_repeat_copies_dropped: KILLED (35.64s; FAILED (failures=136, errors=1))
+04 witness_path_not_reversed: KILLED (33.71s; FAILED (failures=4, errors=35))
+05 empty_string_difference_never_checked: KILLED (52.68s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (38.65s; FAILED (failures=20))
+07 diff_acceptance_check_removed: KILLED (39.08s; FAILED (failures=164))
+08 newline_escape_decodes_to_vertical_tab: KILLED (39.23s; FAILED (failures=113))
+09 start_epsilon_closure_omitted: KILLED (39.78s; FAILED (failures=1332, errors=2))
+10 negated_class_ignores_negation: KILLED (41.43s; FAILED (failures=208))
+11 reversed_class_range_accepted: KILLED (43.26s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (39.58s; FAILED (failures=17))
+13 highest_byte_dfa_transition_dropped: KILLED (45.36s; FAILED (failures=3))
+14 witness_replay_work_uncharged: KILLED (41.17s; FAILED (failures=1))
+15 scope_acceptance_ignored: KILLED (54.85s; FAILED (failures=3, errors=4))
+16 new_only_direction_ignored: KILLED (41.94s; FAILED (failures=21, errors=1))
+17 scoped_witness_synthesized_despite_undecided_direction: KILLED (56.66s; FAILED (failures=1))
+18 contract_narrowing_policy_ignored: KILLED (32.86s; FAILED (failures=6))
+19 contract_undecided_treated_as_pass: KILLED (88.45s; FAILED (failures=2))
+20 contract_generated_tests_without_dotall: KILLED (122.21s; FAILED (failures=1))
+21 directional_replay_shares_work_budget: KILLED (98.89s; FAILED (failures=3))
+22 contract_adversarial_json_decode_untyped: KILLED (114.01s; FAILED (failures=2))
+23 validator_execution_mismatch_ignored: KILLED (100.23s; FAILED (failures=4))
+24 validator_nonbool_return_accepted: KILLED (123.41s; FAILED (failures=1))
+25 validator_conformance_divergence_ignored: KILLED (100.55s; FAILED (failures=3))
+SUMMARY: 25/25 mutants killed; ALL GOOD; 1534.2s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
@@ -185,13 +185,17 @@ changes are claimed here. Those changes were:
   lengths, `NO_ELIGIBLE_PROBES` when zero) plus the real upstream MAC case.
   Final state 140 tests / 35 contract tests / 25 mutants.
 
-- external upstream case study (v1.5.1): `case_studies/validators_mac/reproduce.py`
+- external upstream case study (v1.5.2): `case_studies/validators_mac/reproduce.py`
   pins python-validators/validators parent `54404420...` and fix
   `402b3517...`; vendored old/new `mac_address.py` + `utils.py` hashes match;
   actual old returns True and new returns False on `b'00-00-00-00-00:00'`;
   allowed narrowing is PASS exit0 with one passing generated test, disallowed
   is BLOCKED exit1 with one failing generated test, drifted callable is
-  MISMATCH exit5; 512 conformance probes no divergence. CI workflow runs it.
+  MISMATCH exit5; 512 conformance probes no divergence, 64 accepted by a
+  declared pattern. v1.5.2 adds AST-derived semantic probes (positive
+  acceptance, mixed strings, quantifier-aware length), pre-cap domain
+  filtering, positive-probe reporting and explicit NO_ELIGIBLE_PROBES; the
+  abcd-selective drift regression is caught. CI workflow runs the case.
 
 ## 5. Reproduce
 
@@ -204,7 +208,7 @@ python tools/mutation_probe.py
 python -m witness --help
 ```
 
-`tools/mutation_probe.py` needs no external packages but takes roughly forty-three
+`tools/mutation_probe.py` needs no external packages but takes roughly twenty-six
 minutes because it runs the full suite once per mutant. The extra probes
 described by reviewers were exploratory; they are not counted as repository
 test claims. Reproducible in-repo oracle claims are the fixed-seed tests in

@@ -33,9 +33,11 @@ parser dependency; the field structure mirrors `[validator]`, `[old]`,
 
 With adapters, Witness also runs a bounded **conformance sample**: up to 512
 deterministic probes are generated domain-aware (eligible probes filtered
-before the cap; empty input, single bytes, repeated runs whose length follows
+before the cap; structurally valid samples from the parsed old/new/domain
+ASTs first, then empty input, single bytes, repeated runs whose length follows
 the largest `{m,n}` bound up to a safe cap, mixed strings from range seeds,
-and two-byte pairs) and compared with the declared regexes. Any divergence,
+and two-byte pairs) and compared with the declared regexes. JSON reports
+`positive_probes` accepted by a declared pattern. Any divergence,
 exception or non-bool result makes the decision `MISMATCH`; otherwise the
 report says `NO_DIVERGENCE_OBSERVED` and the plain output says "not a proof".
 If the domain admits none of the generated probes, the report explicitly says
@@ -152,7 +154,7 @@ used by the test workflow.
   the stated requirement. Missing domain means unrestricted bytes.
 - Generated tests use Python `re` and `unittest`; they are regression aids,
   not a replacement for reviewing the contract's policy or scope.
-- Contracts are JSON; TOML is not parsed in v1.5.1 to preserve the
+- Contracts are JSON; TOML is not parsed in v1.5.2 to preserve the
   zero-dependency Python 3.10 support.
 - This does not automatically find validators in a repository, edit source
   code, or install a GitHub App. CI integration is a plain command/exit-code

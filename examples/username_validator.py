@@ -75,6 +75,10 @@ def selective_new_validate(value: bytes) -> bool:
     return selective_old_validate(value) and value != b"abc"
 
 
+def selective_abcd_new_validate(value: bytes) -> bool:
+    return selective_old_validate(value) and value != b"abcd"
+
+
 def long_old_validate(value: bytes) -> bool:
     return value == b"z" * 20
 
