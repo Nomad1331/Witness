@@ -15,11 +15,11 @@ Ran 126 tests in 67.904s
 OK
 ```
 
-An anonymous clean clone of public commit `6b49496` (on
-`feature/migration-contracts`, later merged to `main`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 125 tests in 63.004s` /
+An anonymous clean clone of public commit `981468b` (on
+`feature/contract-json-hardening`, later merged to `main`) independently ran
+`python -m unittest discover -s tests -t . -q` → `Ran 126 tests in 66.904s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
-`tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.3.0;
+`tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.3.1;
 `python -m witness.contracts examples/username-migration.json` → `Decision: BLOCKED`, exit 1.
 
 The suite contains:
@@ -186,6 +186,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50601420572` on final code-bearing commit `6b49496`: **all 6 jobs
+Run `50614776648` on final code-bearing commit `981468b`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.
