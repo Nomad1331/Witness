@@ -67,7 +67,7 @@ Validator adapters: old=case_studies.validators_mac.adapters:old_validate, new=c
 OLD_ONLY: b'00-00-00-00-00:00' (17 bytes) allowed
 NEW_ONLY: NONE
 Execution old_only: VERIFIED (old=True, new=False)
-Conformance: no divergence observed across 227 deterministic probes (not a proof).
+Conformance: no divergence observed across 512 deterministic probes (not a proof).
 ```
 
 The shortest old-only witness is the 17-byte mixed-separator address
@@ -100,7 +100,7 @@ Last local run output:
 ```text
 Upstream vendored file hashes: VERIFIED (4 files)
 Actual vendored validators: old(b'00-00-00-00-00:00')=True, new=False; canonical hyphen MAC accepted by both
-Pinned upstream contract: PASS, old-only witness b'00-00-00-00-00:00', 227 conformance probes, generated test passes
+Pinned upstream contract: PASS, old-only witness b'00-00-00-00-00:00', 512 conformance probes, generated test passes
 Policy disallows this real narrowing: BLOCKED exit1; generated test fails exactly one method
 Negative control (new callable replaced by old): MISMATCH exit5
 ```
@@ -124,7 +124,7 @@ The CI workflow runs the same reproduction script.
 - Domain restriction excludes non-ASCII and arbitrary invalid input bytes;
   the claim is about the declared MAC-character domain, not all strings.
   This is the standard migration-contract domain qualification.
-- Conformance sampling checks 227 allowed probes and reports no divergence;
+- Conformance sampling checks 512 allowed probes and reports no divergence;
   it is bounded evidence, not proof about arbitrary code. Witness's exact
   directional proof applies to the declared byte-fragment patterns.
 - This case exercises a real tightening fix, not an accidental production

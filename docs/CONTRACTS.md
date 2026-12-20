@@ -32,14 +32,16 @@ parser dependency; the field structure mirrors `[validator]`, `[old]`,
   the regex declarations alone.
 
 With adapters, Witness also runs a bounded **conformance sample**: up to 512
-deterministic probes (empty input, single bytes, repeated-byte runs up to
-length 16 and two-byte pairs derived from pattern characters plus boundary
-bytes; restricted to the domain if present) are compared with the declared
-regexes. Any divergence, exception or non-bool result makes the decision
-`MISMATCH`; otherwise the report says `NO_DIVERGENCE_OBSERVED` and the plain
-output says "not a proof". Sampling can refute a stale declaration (for
-example equal regexes whose actual functions differ) but cannot certify
-arbitrary Python code.
+deterministic probes are generated domain-aware (eligible probes filtered
+before the cap; empty input, single bytes, repeated runs whose length follows
+the largest `{m,n}` bound up to a safe cap, mixed strings from range seeds,
+and two-byte pairs) and compared with the declared regexes. Any divergence,
+exception or non-bool result makes the decision `MISMATCH`; otherwise the
+report says `NO_DIVERGENCE_OBSERVED` and the plain output says "not a proof".
+If the domain admits none of the generated probes, the report explicitly says
+`NO_ELIGIBLE_PROBES` rather than claiming a clean sample. Sampling can refute
+a stale declaration (for example equal regexes whose actual functions differ)
+but cannot certify arbitrary Python code.
 - `domain.pattern` is optional. If absent, the domain is all byte strings.
   If present, both directional searches are restricted to that language.
 - `policy.allow_narrowing` and `policy.allow_widening` must both be explicit
@@ -150,7 +152,7 @@ used by the test workflow.
   the stated requirement. Missing domain means unrestricted bytes.
 - Generated tests use Python `re` and `unittest`; they are regression aids,
   not a replacement for reviewing the contract's policy or scope.
-- Contracts are JSON; TOML is not parsed in v1.5.0 to preserve the
+- Contracts are JSON; TOML is not parsed in v1.5.1 to preserve the
   zero-dependency Python 3.10 support.
 - This does not automatically find validators in a repository, edit source
   code, or install a GitHub App. CI integration is a plain command/exit-code

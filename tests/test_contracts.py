@@ -9,6 +9,7 @@ import unittest
 
 from witness.contracts import (
     ContractError,
+    decision_json,
     evaluate_contract,
     generate_unittest,
     load_contract,
@@ -355,6 +356,41 @@ class ContractEvaluationTests(unittest.TestCase):
                 text=True, capture_output=True, check=False,
             )
             self.assertNotEqual(finished.returncode, 0)
+
+
+    def test_domain_aware_probes_catch_mixed_string_and_long_minimum(self):
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = "[a-z]{2,6}"
+        document["new"]["pattern"] = "[a-z]{2,6}"
+        document["domain"]["pattern"] = "[a-z]{2,6}"
+        document["old"]["validator"] = "examples.username_validator:selective_old_validate"
+        document["new"]["validator"] = "examples.username_validator:selective_new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "MISMATCH")
+        self.assertEqual(decision.conformance_divergences[0].probe, b"abc")
+
+        document["old"]["pattern"] = "z{20}"
+        document["new"]["pattern"] = "z{20}"
+        document["domain"]["pattern"] = "z{20}"
+        document["old"]["validator"] = "examples.username_validator:long_old_validate"
+        document["new"]["validator"] = "examples.username_validator:long_new_validate"
+        long = evaluate_contract(parse_contract(document))
+        self.assertEqual(long.decision, "PASS")
+        self.assertGreater(long.conformance_probes, 0)
+        self.assertEqual(decision_json(long)["conformance"]["status"], "NO_DIVERGENCE_OBSERVED")
+
+    def test_zero_eligible_probes_is_explicit_not_clean_evidence(self):
+        literal = "z" * 20
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = literal
+        document["new"]["pattern"] = literal
+        document["domain"]["pattern"] = literal
+        document["old"]["validator"] = "examples.username_validator:long_old_validate"
+        document["new"]["validator"] = "examples.username_validator:long_new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "PASS")
+        self.assertEqual(decision.conformance_probes, 0)
+        self.assertEqual(decision_json(decision)["conformance"]["status"], "NO_ELIGIBLE_PROBES")
 
 
 class ContractCliTests(unittest.TestCase):

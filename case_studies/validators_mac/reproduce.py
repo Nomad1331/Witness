@@ -31,7 +31,10 @@ def main() -> int:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     for relative, expected in HASHES.items():
-        actual = hashlib.sha256((CASE / relative).read_bytes()).hexdigest()
+        # Git may check text files out with CRLF on Windows; upstream bytes
+        # are LF. Hash the line-ending-normalised content.
+        data = (CASE / relative).read_bytes().replace(b"\r\n", b"\n")
+        actual = hashlib.sha256(data).hexdigest()
         assert actual == expected, (relative, actual)
     print("Upstream vendored file hashes: VERIFIED (4 files)")
 

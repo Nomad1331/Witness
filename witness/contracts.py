@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import importlib
 import io
+import itertools
 import json
 import os
 import re
@@ -233,25 +234,58 @@ def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[b
         0x00, 0x09, 0x0A, 0x0D, 0x20, 0x2D, 0x30, 0x41, 0x5F,
         0x61, 0x7A, 0x80, 0xFF,
     }
-    for pattern in (contract.old, contract.new, contract.domain or ""):
+    patterns = (contract.old, contract.new, contract.domain or "")
+    for pattern in patterns:
         for character in pattern:
             if character.isascii() and character.isalnum():
                 alphabet.add(ord(character))
+    range_pattern = re.compile(r"([0-9A-Za-z])-([0-9A-Za-z])")
+    combo_seeds: list[int] = []
+    for pattern in patterns:
+        for match in range_pattern.finditer(pattern):
+            low, high = ord(match.group(1)), ord(match.group(2))
+            if low <= high and high - low <= 128:
+                alphabet.update(range(low, high + 1))
+                for code in (low, low + 1, low + 2, high):
+                    if low <= code <= high and code not in combo_seeds:
+                        combo_seeds.append(code)
+    for pattern in patterns:
+        for character in pattern:
+            if character.isascii() and character.isalnum() and ord(character) not in combo_seeds:
+                combo_seeds.append(ord(character))
     ordered = sorted(alphabet)
     probes: list[bytes] = []
     seen: set[bytes] = set()
+    domain_re = (
+        re.compile(contract.domain.encode("ascii"), re.DOTALL)
+        if contract.domain is not None
+        else None
+    )
 
     def add(probe: bytes) -> None:
-        if probe not in seen and len(probes) < limit:
+        if len(probes) >= limit or probe in seen:
+            return
+        if domain_re is not None and not domain_re.fullmatch(probe):
+            return
+        if probe not in seen:
             seen.add(probe)
             probes.append(probe)
 
+    max_length = 16
+    for pattern in patterns:
+        for match in re.finditer(r"\{(\d+)(?:,(\d*))?\}", pattern):
+            for group in match.groups():
+                if group and group.isdigit():
+                    max_length = max(max_length, min(int(group) + 2, 128))
     add(b"")
     for byte in ordered:
         add(bytes((byte,)))
-    for length in range(2, 17):
+    for length in range(2, max_length + 1):
         for byte in ordered:
             add(bytes((byte,)) * length)
+    for length in range(1, 5):
+        for combination in itertools.product(combo_seeds, repeat=length):
+            add(bytes(combination))
     for first in ordered:
         for second in ordered:
             add(bytes((first, second)))
@@ -533,7 +567,13 @@ def decision_json(decision: ContractDecision) -> dict[str, Any]:
     if contract.old_validator is not None:
         payload["conformance"] = {
             "probes_checked": decision.conformance_probes,
-            "status": "DIVERGENCE" if decision.conformance_divergences else "NO_DIVERGENCE_OBSERVED",
+            "status": (
+                "DIVERGENCE"
+                if decision.conformance_divergences
+                else "NO_ELIGIBLE_PROBES"
+                if decision.conformance_probes == 0
+                else "NO_DIVERGENCE_OBSERVED"
+            ),
             "divergences": [
                 {
                     "probe": {"repr": repr(item.probe), "hex": item.probe.hex(), "length": len(item.probe)},
@@ -704,6 +744,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"Conformance: DIVERGENCE on probe {item.probe!r} "
                     f"after {decision.conformance_probes} probes: {item.detail}"
                 )
+            elif decision.conformance_probes == 0:
+                print("Conformance: NO ELIGIBLE PROBES for the declared domain; no conformance evidence.")
             else:
                 print(
                     f"Conformance: no divergence observed across "

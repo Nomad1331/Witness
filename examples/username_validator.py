@@ -67,4 +67,20 @@ def nonascii_new_validate(value: bytes):
     raise ValueError("校验器坏了 🚨")
 
 
+def selective_old_validate(value: bytes) -> bool:
+    return bool(re.fullmatch(rb"[a-z]{2,6}", value, re.DOTALL))
+
+
+def selective_new_validate(value: bytes) -> bool:
+    return selective_old_validate(value) and value != b"abc"
+
+
+def long_old_validate(value: bytes) -> bool:
+    return value == b"z" * 20
+
+
+def long_new_validate(value: bytes) -> bool:
+    return value == b"z" * 20
+
+
 print("noisy validator module imported")
