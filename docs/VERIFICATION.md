@@ -16,9 +16,9 @@ OK
 ```
 
 A clean clone (authenticated; the owner keeps the repository private during
-development) of commit `3a0b330` (on `feature/validator-adapters`, later
+development) of commit `1070c79` (on `feature/validator-adapters`, later
 merged to `main`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 131 tests in 72.128s` /
+`python -m unittest discover -s tests -t . -q` → `Ran 133 tests in 79.341s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
 `tools/demo.py` → `Guided demo checks: PASS`; `tools/migration_gate_demo.py` →
 `Migration gate demo: PASS`; `witness --version` → 1.4.0;
@@ -201,6 +201,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50621144394` on final code-bearing commit `3a0b330`: **all 6 jobs
+Run `50625658605` on final code-bearing commit `1070c79`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.
