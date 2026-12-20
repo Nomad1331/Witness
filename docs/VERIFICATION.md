@@ -40,7 +40,7 @@ The suite contains:
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 138.
+machine-dependent; the completed test count at this record is 140.
 
 ## 2. Mutation probe
 
