@@ -411,6 +411,11 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertTrue(any(byte in b"ABCDEFabcdef" for byte in probe))
         self.assertGreater(decision.conformance_positive, 0)
 
+        document["new"]["validator"] = "examples.username_validator:mac_reject_C_drift"
+        selective = evaluate_contract(parse_contract(document))
+        self.assertEqual(selective.decision, "MISMATCH")
+        self.assertIn(b"C", selective.conformance_divergences[0].probe)
+
 
 class ContractCliTests(unittest.TestCase):
     def setUp(self):

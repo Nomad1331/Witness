@@ -188,6 +188,12 @@ MUTATIONS = (
         "        for probe in _node_samples(node, limit=96):",
         "        for probe in []:",
     ),
+    Mutation(
+        "single_char_substitution_probes_disabled",
+        "witness/contracts.py",
+        "    for sample in semantic_samples[:2]:",
+        "    for sample in []:",
+    ),
 )
 
 
@@ -207,7 +213,7 @@ def _run_suite(directory: Path) -> tuple[int, str, float]:
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=240,
+        timeout=480,
         check=False,
     )
     return completed.returncode, completed.stdout + completed.stderr, time.perf_counter() - started

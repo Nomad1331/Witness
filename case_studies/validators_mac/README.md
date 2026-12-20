@@ -67,11 +67,12 @@ Validator adapters: old=case_studies.validators_mac.adapters:old_validate, new=c
 OLD_ONLY: b'00-00-00-00-00:00' (17 bytes) allowed
 NEW_ONLY: NONE
 Execution old_only: VERIFIED (old=True, new=False)
-Conformance: no divergence observed across 512 deterministic probes (64 accepted by a declared pattern; not a proof).
+Conformance: no divergence observed across 512 deterministic probes (332 accepted by a declared pattern; not a proof).
 ```
 
 The conformance probes include uppercase and lowercase hex-letter MAC
-addresses; the 64 positive domain probes are not limited to digits. The
+addresses; the 332 positive domain probes cover every hex digit and uppercase
+and lowercase hex letter after bounded single-character substitutions. The
 shortest old-only witness is the 17-byte mixed-separator address
 `b'00-00-00-00-00:00'`. The actual old vendored function returns `True` on it
 and the actual new function returns `False`; Witness's execution check is
@@ -102,7 +103,7 @@ Last local run output:
 ```text
 Upstream vendored file hashes: VERIFIED (4 files)
 Actual vendored validators: old(b'00-00-00-00-00:00')=True, new=False; canonical hyphen MAC accepted by both
-Pinned upstream contract: PASS, old-only witness b'00-00-00-00-00:00', 512 conformance probes, generated test passes
+Pinned upstream contract: PASS, old-only witness b'00-00-00-00-00:00', 512 conformance probes (332 positive), generated test passes
 Policy disallows this real narrowing: BLOCKED exit1; generated test fails exactly one method
 Negative control (new callable replaced by old): MISMATCH exit5
 ```

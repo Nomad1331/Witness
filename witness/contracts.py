@@ -369,13 +369,40 @@ def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[b
             for group in match.groups():
                 if group and group.isdigit():
                     max_length = max(max_length, min(int(group) + 2, 128))
+    semantic_samples: list[bytes] = []
+    charset_bytes: set[int] = set()
+
+    def collect_charset(node) -> None:
+        if isinstance(node, CharSet):
+            for byte in range(256):
+                if node.mask & (1 << byte):
+                    charset_bytes.add(byte)
+        elif isinstance(node, (Concat, Alternation)):
+            for part in node.parts:
+                collect_charset(part)
+        elif isinstance(node, Repeat):
+            collect_charset(node.child)
+
     for pattern in patterns:
         try:
             node = parse(pattern)
         except Exception:
             continue
+        collect_charset(node)
         for probe in _node_samples(node, limit=96):
-            add(probe)
+            if probe not in semantic_samples:
+                semantic_samples.append(probe)
+    for probe in semantic_samples[:16]:
+        add(probe)
+    # One-at-a-time substitutions from a canonical accepted sample: every
+    # alphabet member (byte-major order) appears in at least one variant before
+    # the cap can fill, so selective single-character drift is observable.
+    for sample in semantic_samples[:2]:
+        for byte in sorted(charset_bytes):
+            for index in range(len(sample)):
+                add(sample[:index] + bytes((byte,)) + sample[index + 1:])
+    for probe in semantic_samples[16:]:
+        add(probe)
     add(b"")
     for byte in ordered:
         add(bytes((byte,)))

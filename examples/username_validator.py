@@ -95,4 +95,8 @@ def mac_no_letter_drift(value: bytes) -> bool:
     return mac_old_like(value) and not re.search(rb"[A-Fa-f]", value)
 
 
+def mac_reject_C_drift(value: bytes) -> bool:
+    return mac_old_like(value) and b"C" not in value
+
+
 print("noisy validator module imported")
