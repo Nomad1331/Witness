@@ -99,6 +99,31 @@ python -m witness --directions --within "[a-z]{2,6}" "[a-z]{2,5}" "[a-z]{3,6}"
 python -m unittest tests.test_directions -v
 ```
 
+## From report to CI decision and executable tests
+
+`examples/username-migration.json` encodes the same migration: old
+`[a-z]{2,5}`, new `[a-z]{3,6}`, domain `[a-z]{2,6}`, allow widening but not
+narrowing.
+
+```bash
+python -m witness.contracts examples/username-migration.json --emit-test examples/username_migration_test.py
+```
+
+```text
+Decision: BLOCKED
+Policy: allow_narrowing=false, allow_widening=true
+OLD_ONLY: b'aa' (2 bytes) NOT ALLOWED
+NEW_ONLY: b'aaaaaa' (6 bytes) allowed
+Violation: UNEXPECTED_NARROWING
+```
+
+The command exits **1** for CI. The generated `examples/username_migration_test.py`
+contains a failing test for the blocked narrowing (policy expects the new
+validator to keep accepting `b'aa'`) and a passing test documenting the
+allowed widening. Running that file gives one failure on
+`test_1_old_only_narrowing`. If the team instead intentionally allows
+narrowing, the contract exits 0 and both generated tests pass.
+
 ## Honest limits
 
 - The scope regex is supplied by the developer. Witness does not discover a
@@ -116,4 +141,3 @@ python -m unittest tests.test_directions -v
   reported `UNDECIDED`, not `NONE`.
 - This is an illustrative worked example, not user research or a reported
   incident from another project.
-

@@ -6,6 +6,8 @@ When a validator regex changes, Witness tells you what changed: inputs the new v
 
 Use **`--directions`** for both regression directions, **`--within PATTERN`** to ask which differences reach the inputs your program actually accepts, and **`--printable`** for a shortest witness a person can type. The default global verdict is unchanged.
 
+**Migration contracts turn that report into a CI decision:** declare the old pattern, new pattern, permitted input domain, and whether widening or narrowing is allowed. Witness returns `PASS`, `BLOCKED`, or `UNDECIDED` with a non-zero exit for a policy violation, and can write an executable `unittest` module from the witnesses.
+
 ![Witness terminal demo: a regex refactor produces DIFFERENT and the witness b'a-'; the repaired pattern is EQUIVALENT; a byte case produces b'a\\x00'; the printable scope finds b'a '; directions report old-only b'aa' and new-only b'aaaaaa'; a hard pair returns UNDECIDED.](docs/demo.gif)
 
 *33-second animated terminal demo, generated from real CLI output by `tools/make_demo_gif.py` (the optional generator needs Pillow; Witness itself does not).*
@@ -94,6 +96,43 @@ Directions (pattern 1 = old, pattern 2 = new)
 The ordinary shortest witness `b'aa'` only shows the narrowing. `--directions` also gives `b'aaaaaa'`, the shortest input the new validator wrongly accepts. Each direction is the first discovery in BFS shortlex order for that direction.
 
 The product contract for this field allows lowercase names of length 2–6 (`[a-z]{2,6}`), a requirement independent of either regex. Adding `--within "[a-z]{2,6}"` keeps both scoped outcomes: `OLD_ONLY b'aa'` is the migration's unintended rejection of valid length-2 names, while `NEW_ONLY b'aaaaaa'` is the intended new length-6 capability. The global report still keeps both witnesses. Full worked example and limits: [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
+
+## Migration contracts: a CI decision, not just a diff
+
+Declare the migration's intent explicitly in a JSON contract (JSON keeps Python 3.10 stdlib-only; the structure mirrors `[validator]`, `[old]`, `[new]`, `[domain]`, `[policy]`):
+
+```json
+{
+  "validator": {"name": "username"},
+  "old": {"pattern": "[a-z]{2,5}"},
+  "new": {"pattern": "[a-z]{3,6}"},
+  "domain": {"pattern": "[a-z]{2,6}"},
+  "policy": {"allow_widening": true, "allow_narrowing": false}
+}
+```
+
+Run it, optionally writing regression tests:
+
+```bash
+python -m witness.contracts examples/username-migration.json --emit-test examples/username_migration_test.py
+```
+
+```text
+Contract: username
+Decision: BLOCKED
+Old pattern: [a-z]{2,5}
+New pattern: [a-z]{3,6}
+Domain pattern: [a-z]{2,6}
+Policy: allow_narrowing=false, allow_widening=true
+OLD_ONLY: b'aa' (2 bytes) NOT ALLOWED
+NEW_ONLY: b'aaaaaa' (6 bytes) allowed
+Violation: UNEXPECTED_NARROWING
+Regression tests written: examples\username_migration_test.py
+```
+
+Exit codes: **0 `PASS`**, **1 `BLOCKED`**, **2 invalid contract/pattern**, **3 `UNDECIDED`**, **4 internal error**. `BLOCKED` takes precedence over `UNDECIDED` when a finding already violates policy. A missing `[domain]` means all byte strings; both policy booleans must be explicitly present. `--json` gives the decision, both directional outcomes and violations.
+
+Generated tests are policy-aware: an allowed direction asserts the observed difference; a blocked direction asserts the behaviour the policy expects (so the generated test for the example fails on `test_1_old_only_narrowing` until the narrowing is fixed). The generated module uses Python `re` and `unittest` and can also run under pytest. See [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 
 ## Scope a witness to real inputs
 
@@ -265,19 +304,20 @@ Code map:
 | [`docs/SPEC.md`](docs/SPEC.md) | Normative contract |
 | [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md) | Worked range-boundary migration report (illustrative) |
 | [`docs/RELATED_WORK.md`](docs/RELATED_WORK.md) | Prior tools and what Witness does / does not claim |
+| [`docs/CONTRACTS.md`](docs/CONTRACTS.md) | Migration contract schema, decisions, exit codes and generated tests |
 | [`tools/demo.py`](tools/demo.py) | Guided runnable tour with output checks |
 | [`tools/make_demo_gif.py`](tools/make_demo_gif.py) | Optional Pillow-based rendering of the real CLI output to the GIF above |
 | [`tools/check_claims.py`](tools/check_claims.py) | Fails if README, claims ledger and verification record disagree on headline metrics; includes a stale-number self-test |
 
 ## How we tried to break it
 
-Current suite: **104 tests**, run with one command:
+Current suite: **118 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-20 on Windows / Python 3.12.9: **104 tests, OK in 40.098s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **118 tests, OK in 45.985s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -287,7 +327,8 @@ Measured on 2026-12-20 on Windows / Python 3.12.9: **104 tests, OK in 40.098s**.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
 - **Directional migration reports:** unit tests for `--directions` cover the range-change example (`b'aa'` old-only, `b'aaaaaa'` new-only), one-sided differences, scope filtering per direction, high-byte directions, empty-string/empty-language scopes, partial `UNDECIDED` when a budget ends after one direction is found, and replay wiring; CLI tests cover plain and JSON reports and scope-budget isolation.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **17** plausible mutations across parser, engine, scope/direction search and CLI, and runs the full suite. A red result counts only with a completed `Ran 104 tests` and `FAILED (` summary. **Baseline PASS; 17/17 mutants killed** (full run about twelve minutes on the development machine).
+- **Migration contracts and generated tests:** 14 tests cover the strict JSON schema, `BLOCKED`/`PASS`/`UNDECIDED` policy decisions, CLI exit codes and JSON, generated `unittest` modules compiling and running, allowed-direction passing tests and blocked-direction failing tests. Contract mutants cover ignoring narrowing policy and treating `UNDECIDED` as `PASS`.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **19** plausible mutations across parser, engine, scope/direction/contract search and CLI, and runs the full suite. A red result counts only with a completed `Ran 118 tests` and `FAILED (` summary. **Baseline PASS; 19/19 mutants killed** (full run about sixteen minutes on the development machine).
 - **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `780f134`, 104 tests) passed all six jobs, including the metrics consistency check.
 - **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-, 71-, and 9-mutant values plus a mixed current/stale paragraph and requires rejection. CI runs the check.
 

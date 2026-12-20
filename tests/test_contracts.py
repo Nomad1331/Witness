@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from witness.contracts import (
+    ContractError,
+    evaluate_contract,
+    generate_unittest,
+    parse_contract,
+)
+from witness.limits import Limits
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def contract_document(**policy_overrides):
+    policy = {"allow_widening": True, "allow_narrowing": False}
+    policy.update(policy_overrides)
+    return {
+        "validator": {"name": "username"},
+        "old": {"pattern": "[a-z]{2,5}"},
+        "new": {"pattern": "[a-z]{3,6}"},
+        "domain": {"pattern": "[a-z]{2,6}"},
+        "policy": policy,
+    }
+
+
+def run_contract(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "witness.contracts", *arguments],
+        cwd=REPO_ROOT, text=True, encoding="utf-8", capture_output=True, check=False,
+    )
+
+
+class ContractParsingTests(unittest.TestCase):
+    def test_valid_document(self):
+        contract = parse_contract(contract_document())
+        self.assertEqual(contract.name, "username")
+        self.assertEqual(contract.old, "[a-z]{2,5}")
+        self.assertEqual(contract.domain, "[a-z]{2,6}")
+        self.assertTrue(contract.allow_widening)
+        self.assertFalse(contract.allow_narrowing)
+
+    def test_domain_is_optional_but_policy_is_explicit(self):
+        document = contract_document()
+        del document["domain"]
+        self.assertIsNone(parse_contract(document).domain)
+        del document["policy"]["allow_widening"]
+        with self.assertRaises(ContractError):
+            parse_contract(document)
+
+    def test_unknown_keys_and_wrong_types_are_rejected(self):
+        document = contract_document()
+        document["extra"] = 1
+        with self.assertRaises(ContractError):
+            parse_contract(document)
+        document = contract_document()
+        document["policy"]["allow_narrowing"] = "false"
+        with self.assertRaises(ContractError):
+            parse_contract(document)
+        document = contract_document()
+        document["validator"]["name"] = "   "
+        with self.assertRaises(ContractError):
+            parse_contract(document)
+
+
+class ContractEvaluationTests(unittest.TestCase):
+    def test_example_blocks_unexpected_narrowing(self):
+        decision = evaluate_contract(parse_contract(contract_document()))
+        self.assertEqual(decision.decision, "BLOCKED")
+        self.assertEqual(decision.violations, ("UNEXPECTED_NARROWING",))
+        self.assertEqual(decision.directions.first_only.witness, b"aa")
+        self.assertEqual(decision.directions.second_only.witness, b"aaaaaa")
+
+    def test_allowing_both_changes_passes(self):
+        decision = evaluate_contract(
+            parse_contract(contract_document(allow_narrowing=True))
+        )
+        self.assertEqual(decision.decision, "PASS")
+        self.assertEqual(decision.violations, ())
+
+    def test_widening_can_be_blocked_by_policy(self):
+        old = "[a-z]{2,5}"
+        new = "[a-z]{3,6}"
+        document = contract_document(allow_widening=False, allow_narrowing=True)
+        document["old"]["pattern"] = new
+        document["new"]["pattern"] = old
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "BLOCKED")
+        self.assertEqual(decision.violations, ("UNEXPECTED_WIDENING",))
+        self.assertEqual(decision.directions.second_only.witness, b"aa")
+
+    def test_strict_equivalence_blocks_both_directions(self):
+        decision = evaluate_contract(
+            parse_contract(contract_document(allow_widening=False, allow_narrowing=False))
+        )
+        self.assertEqual(decision.decision, "BLOCKED")
+        self.assertEqual(
+            decision.violations, ("UNEXPECTED_NARROWING", "UNEXPECTED_WIDENING")
+        )
+
+    def test_equivalent_patterns_pass(self):
+        document = contract_document()
+        document["new"]["pattern"] = "[a-z]{2,5}"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "PASS")
+        self.assertEqual(decision.directions.first_only.status, "NONE")
+        self.assertEqual(decision.directions.second_only.status, "NONE")
+
+    def test_partial_result_yields_undecided_not_pass(self):
+        document = contract_document()
+        document["old"]["pattern"] = "a+"
+        document["new"]["pattern"] = "a*"
+        del document["domain"]
+        decision = evaluate_contract(
+            parse_contract(document), Limits(max_product_states=1)
+        )
+        self.assertEqual(decision.directions.first_only.status, "UNDECIDED")
+        self.assertEqual(decision.directions.second_only.witness, b"")
+        self.assertEqual(decision.decision, "UNDECIDED")
+        self.assertEqual(decision.violations, ())
+
+    def test_generated_unittest_is_executable_and_checks_both_sides(self):
+        decision = evaluate_contract(parse_contract(contract_document(allow_narrowing=True)))
+        source = generate_unittest(decision)
+        compile(source, "<generated>", "exec")
+        self.assertIn("class TestUsernameMigration(unittest.TestCase):", source)
+        self.assertIn("def test_1_old_only_narrowing", source)
+        self.assertIn("def test_2_new_only_widening", source)
+        self.assertIn("value = b'aa'", source)
+        self.assertIn("value = b'aaaaaa'", source)
+        self.assertIn("self.DOMAIN.fullmatch(value)", source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "generated_test.py"
+            path.write_text(source, encoding="utf-8")
+            run = subprocess.run(
+                [sys.executable, str(path)], text=True, capture_output=True, check=False
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("Ran 2 tests", run.stderr)
+
+
+class ContractCliTests(unittest.TestCase):
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.temp = Path(self._temp.name)
+        self.contract_path = self.temp / "username.json"
+        self.contract_path.write_text(json.dumps(contract_document()), encoding="utf-8")
+
+    def test_cli_blocked_plain_report(self):
+        result = run_contract(str(self.contract_path))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Decision: BLOCKED", result.stdout)
+        self.assertIn("OLD_ONLY: b'aa' (2 bytes) NOT ALLOWED", result.stdout)
+        self.assertIn("NEW_ONLY: b'aaaaaa' (6 bytes) allowed", result.stdout)
+        self.assertIn("Violation: UNEXPECTED_NARROWING", result.stdout)
+
+    def test_cli_policy_pass_and_json(self):
+        self.contract_path.write_text(
+            json.dumps(contract_document(allow_narrowing=True)), encoding="utf-8"
+        )
+        result = run_contract(str(self.contract_path), "--json")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["decision"], "PASS")
+        self.assertEqual(payload["directions"]["first_only"]["witness"]["hex"], "6161")
+        self.assertEqual(payload["directions"]["second_only"]["witness"]["hex"], "616161616161")
+        self.assertEqual(payload["violations"], [])
+
+    def test_cli_emits_failing_regression_tests_when_blocked(self):
+        test_path = self.temp / "generated_test.py"
+        result = run_contract(str(self.contract_path), "--emit-test", str(test_path))
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(test_path.exists())
+        source = test_path.read_text(encoding="utf-8")
+        self.assertIn("def test_1_old_only_narrowing", source)
+        finished = subprocess.run(
+            [sys.executable, str(test_path)], text=True, capture_output=True, check=False
+        )
+        self.assertEqual(finished.returncode, 1)
+        self.assertIn("FAILED (failures=1)", finished.stderr)
+        self.assertIn("test_1_old_only_narrowing", finished.stderr)
+
+    def test_cli_invalid_contract_and_budget_undecided(self):
+        bad = self.temp / "bad.json"
+        bad.write_text("{not json", encoding="utf-8")
+        invalid = run_contract(str(bad))
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("CONTRACT ERROR", invalid.stderr)
+
+        self.contract_path.write_text(
+            json.dumps({
+                "validator": {"name": "a"},
+                "old": {"pattern": "a+"},
+                "new": {"pattern": "a*"},
+                "policy": {"allow_narrowing": False, "allow_widening": True},
+            }),
+            encoding="utf-8",
+        )
+        undecided = run_contract(
+            str(self.contract_path), "--json", "--max-product-states", "1"
+        )
+        self.assertEqual(undecided.returncode, 3)
+        self.assertEqual(json.loads(undecided.stdout)["decision"], "UNDECIDED")
+
+
+if __name__ == "__main__":
+    unittest.main()

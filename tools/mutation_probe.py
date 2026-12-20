@@ -134,6 +134,18 @@ MUTATIONS = (
         "    if (\n        result.first_only.status == \"UNDECIDED\"\n        or result.second_only.status == \"UNDECIDED\"\n    ):\n        return None",
         "    if False:\n        return None",
     ),
+    Mutation(
+        "contract_narrowing_policy_ignored",
+        "witness/contracts.py",
+        "    if directions.first_only.status == \"FOUND\" and not contract.allow_narrowing:",
+        "    if directions.first_only.status == \"FOUND\" and False:",
+    ),
+    Mutation(
+        "contract_undecided_treated_as_pass",
+        "witness/contracts.py",
+        "    elif unresolved:\n        decision = \"UNDECIDED\"",
+        "    elif False:\n        decision = \"UNDECIDED\"",
+    ),
 )
 
 

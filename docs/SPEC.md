@@ -327,7 +327,33 @@ pattern 2 rejects)` and `NEW_ONLY (pattern 2 accepts, pattern 1 rejects)`.
 The flag is mutually exclusive with nothing; it composes with `--json`,
 `--within` and `--printable`.
 
-## 9. Out of scope
+## 9. Migration contracts
+
+`python -m witness.contracts CONTRACT.json` is a separate module; it does not
+change the argument grammar or output of the main CLI. The contract schema and
+generated-test behaviour are normative in
+[`CONTRACTS.md`](CONTRACTS.md). In summary:
+
+- compile `old.pattern` as pattern 1, `new.pattern` as pattern 2, and the
+  optional `domain.pattern` as a scope;
+- run `find_directional_witnesses` once against that scoped pair;
+- `BLOCKED` if a `FOUND` direction is disallowed by the explicit policy
+  (`OLD_ONLY` needs `allow_narrowing`; `NEW_ONLY` needs `allow_widening`);
+  otherwise `UNDECIDED` if either direction is unresolved; otherwise `PASS`;
+- exit 0 `PASS`, 1 `BLOCKED`, 2 invalid contract/pattern, 3 `UNDECIDED`,
+  4 internal error; a proven violation takes precedence over an unresolved
+  other direction;
+- `--emit-test PATH` writes a `unittest` module whose FOUND-direction tests
+  assert the allowed observed difference, or the policy-expected behaviour
+  for a blocked direction (which therefore fails against the current new
+  validator until fixed).
+
+Both policy booleans are required JSON booleans; unknown keys and wrong types
+are contract errors. A missing domain means all byte strings. The contract
+layer does not discover real application constraints, edit source code, or
+infer intent.
+
+## 10. Out of scope
 
 - Perl/Python regex extensions: anchors, backreferences, lookaround,
   possessive/lazy quantifiers, flags, comments, shorthands, Unicode classes.
@@ -337,7 +363,7 @@ The flag is mutually exclusive with nothing; it composes with `--json`,
 - Performance racing. Witness is a proof tool; its caps trade completeness on
   pathological patterns for a deterministic, honest answer.
 
-## 10. Change control
+## 11. Change control
 
 This file is the source of truth for the product contract. A behaviour change
 updates this specification and the tests that pin it.

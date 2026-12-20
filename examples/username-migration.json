@@ -1,0 +1,7 @@
+{
+  "validator": {"name": "username"},
+  "old": {"pattern": "[a-z]{2,5}"},
+  "new": {"pattern": "[a-z]{3,6}"},
+  "domain": {"pattern": "[a-z]{2,6}"},
+  "policy": {"allow_widening": true, "allow_narrowing": false}
+}

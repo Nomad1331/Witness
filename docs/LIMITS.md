@@ -75,6 +75,13 @@ not settled before a product/work/DFA cap is reported `UNDECIDED` with the
 resource that stopped it; a direction already found is preserved. Directional
 outcomes are additional information and do not change the global exit code.
 
+Migration contracts use one scoped directional search under the same caps.
+They return `UNDECIDED` (exit 3) if an unresolved direction could hide a
+policy violation, unless another direction already yields a proven `BLOCKED`
+decision (exit 1). Contract budget flags override the same `Limits` fields;
+the contract's domain is only the supplied regex. Contracts do not discover
+validators, patch code, or prove anything about an unstated policy.
+
 ## What `EQUIVALENT` means
 
 With the given budgets, every reachable product pair of deterministic subset
