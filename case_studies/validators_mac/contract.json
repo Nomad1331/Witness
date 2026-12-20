@@ -1,0 +1,13 @@
+{
+  "validator": {"name": "upstream-mac-address"},
+  "old": {
+    "pattern": "(?:[0-9A-Fa-f]{2}[:\\-]){5}[0-9A-Fa-f]{2}",
+    "validator": "case_studies.validators_mac.adapters:old_validate"
+  },
+  "new": {
+    "pattern": "(?:(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2})",
+    "validator": "case_studies.validators_mac.adapters:new_validate"
+  },
+  "domain": {"pattern": "[0-9A-Fa-f:\\-]{0,17}"},
+  "policy": {"allow_narrowing": true, "allow_widening": false}
+}

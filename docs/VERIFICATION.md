@@ -182,6 +182,14 @@ changes are claimed here. Those changes were:
   up to 512 domain-filtered probes catches stale equal-regex declarations as
   MISMATCH exit5. Final state 138 tests / 33 contract tests / 25 mutants.
 
+- external upstream case study (v1.5.0 working tree): `case_studies/validators_mac/reproduce.py`
+  pins python-validators/validators parent `54404420...` and fix
+  `402b3517...`; vendored old/new `mac_address.py` + `utils.py` hashes match;
+  actual old returns True and new returns False on `b'00-00-00-00-00:00'`;
+  allowed narrowing is PASS exit0 with one passing generated test, disallowed
+  is BLOCKED exit1 with one failing generated test, drifted callable is
+  MISMATCH exit5; 227 conformance probes no divergence. CI workflow runs it.
+
 ## 5. Reproduce
 
 From a clean checkout:
