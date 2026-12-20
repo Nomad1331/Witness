@@ -170,6 +170,12 @@ MUTATIONS = (
         "    if any(check.status != \"VERIFIED\" for check in execution_checks):\n        decision = \"MISMATCH\"",
         "    if False:\n        decision = \"MISMATCH\"",
     ),
+    Mutation(
+        "validator_nonbool_return_accepted",
+        "witness/contracts.py",
+        "    if type(result) is not bool:",
+        "    if False:",
+    ),
 )
 
 

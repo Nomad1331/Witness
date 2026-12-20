@@ -22,3 +22,23 @@ def new_validate(value: bytes) -> bool:
 def drift_new_validate(value: bytes) -> bool:
     """A deliberately drifted validator used to test adapter mismatch reports."""
     return bool(re.fullmatch(rb"[a-z]{2,5}", value, re.DOTALL))
+
+
+def int_old_validate(value: bytes):
+    """Broken adapter: returns 1/0 instead of a real bool."""
+    return 1 if old_validate(value) else 0
+
+
+def int_new_validate(value: bytes):
+    """Broken adapter: returns 1/0 instead of a real bool."""
+    return 1 if new_validate(value) else 0
+
+
+def raises_validate(value: bytes):
+    """Broken adapter: raises an ordinary exception."""
+    raise RuntimeError("validator exploded")
+
+
+def exits_validate(value: bytes):
+    """Broken adapter: tries to exit the whole process."""
+    raise SystemExit(7)

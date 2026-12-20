@@ -157,7 +157,7 @@ def _load_validator(reference: str):
     module_name, _, attribute = reference.partition(":")
     try:
         target = importlib.import_module(module_name)
-    except Exception as error:
+    except BaseException as error:
         raise ContractError(f"cannot import validator {reference}: {type(error).__name__}: {error}") from error
     for part in attribute.split("."):
         if not part or not hasattr(target, part):
@@ -171,7 +171,7 @@ def _load_validator(reference: str):
 def _call_validator(function, witness: bytes) -> tuple[bool | None, str | None]:
     try:
         result = function(witness)
-    except Exception as error:
+    except BaseException as error:
         return None, f"{type(error).__name__}: {error}"
     if type(result) is not bool:
         return None, f"returned {type(result).__name__}, expected bool"
@@ -341,10 +341,10 @@ def generate_unittest(decision: ContractDecision) -> str:
             else:
                 want_old, want_new = False, contract.allow_widening
             lines.append(
-                f"        self.{'assertTrue' if want_old else 'assertFalse'}(OLD_VALIDATOR(value))"
+                f"        self.assertIs(OLD_VALIDATOR(value), {want_old})"
             )
             lines.append(
-                f"        self.{'assertTrue' if want_new else 'assertFalse'}(NEW_VALIDATOR(value))"
+                f"        self.assertIs(NEW_VALIDATOR(value), {want_new})"
             )
         lines.append("")
     if method_count == 0:

@@ -65,7 +65,8 @@ actual implementation disagree on a concrete witness. `NONE`/`UNDECIDED`
 directions are not independently proven against the callables.
 
 Exit codes: **0 `PASS`**, **1 `BLOCKED`**, **2 invalid contract or pattern**,
-**3 `UNDECIDED`**, **4 internal error**. `--json` prints one object on
+**3 `UNDECIDED`**, **4 internal error**, **5 `MISMATCH` validator execution
+disagreement/error**. `--json` prints one object on
 success with `decision`, the contract fields, `directions` (same shape as the
 main CLI), and `violations`. Invalid contract/pattern with `--json` emits
 `{"decision":"INVALID","error":...}`; compile-time resource exhaustion emits
@@ -88,7 +89,8 @@ Witness's byte semantics where `.` also matches newline:
   witness and domain assertion.
 - When `validator` adapters are declared, the generated module imports and
   calls the actual old/new validator functions on the witness and asserts the
-  same policy-expected booleans as the regex assertions. It inserts the
+  same policy-expected booleans as the regex assertions, using exact
+  `assertIs(..., True/False)` so truthy integers are not a false green. It inserts the
   current working directory on `sys.path` before importing, so run it from
   the project root (or install the module normally).
 - An **allowed** direction asserts the observed allowed difference.

@@ -216,7 +216,7 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertEqual(decision.decision, "PASS")
         source = generate_unittest(decision)
         self.assertIn("OLD_VALIDATOR = _load_validator", source)
-        self.assertIn("assertTrue(OLD_VALIDATOR(value))", source)
+        self.assertIn("self.assertIs(OLD_VALIDATOR(value), True)", source)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "validator_test.py"
             path.write_text(source, encoding="utf-8")
@@ -244,6 +244,50 @@ class ContractEvaluationTests(unittest.TestCase):
             )
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("Ran 2 tests", run.stderr)
+
+
+    def test_nonbool_validator_results_are_errors_and_generated_tests_fail(self):
+        document = contract_document(allow_narrowing=True)
+        document["old"]["validator"] = "examples.username_validator:int_old_validate"
+        document["new"]["validator"] = "examples.username_validator:int_new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "MISMATCH")
+        self.assertEqual(len(decision.execution_checks), 2)
+        for check in decision.execution_checks:
+            self.assertEqual(check.status, "ERROR")
+            self.assertIn("returned int, expected bool", check.detail or "")
+        source = generate_unittest(decision)
+        self.assertIn("self.assertIs(OLD_VALIDATOR(value), True)", source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nonbool_test.py"
+            path.write_text(source, encoding="utf-8")
+            finished = subprocess.run(
+                [sys.executable, str(path)], cwd=REPO_ROOT,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertNotEqual(finished.returncode, 0)
+
+    def test_validator_exception_and_systemexit_are_typed_errors(self):
+        for broken in ("raises_validate", "exits_validate"):
+            document = contract_document()
+            document["old"]["validator"] = "examples.username_validator:old_validate"
+            document["new"]["validator"] = f"examples.username_validator:{broken}"
+            decision = evaluate_contract(parse_contract(document))
+            self.assertEqual(decision.decision, "MISMATCH")
+            self.assertTrue(all(check.status == "ERROR" for check in decision.execution_checks))
+            self.assertTrue(all(check.detail for check in decision.execution_checks))
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / "exits_on_import.py"
+            module.write_text("raise SystemExit(7)\n", encoding="utf-8")
+            sys.path.insert(0, directory)
+            try:
+                document = contract_document()
+                document["old"]["validator"] = "exits_on_import:old_validate"
+                document["new"]["validator"] = "exits_on_import:new_validate"
+                with self.assertRaises(ContractError):
+                    evaluate_contract(parse_contract(document))
+            finally:
+                sys.path.remove(directory)
 
 
 class ContractCliTests(unittest.TestCase):

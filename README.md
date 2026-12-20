@@ -314,13 +314,13 @@ Code map:
 
 ## How we tried to break it
 
-Current suite: **131 tests**, run with one command:
+Current suite: **133 tests**, run with one command:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-Measured on 2026-12-20 on Windows / Python 3.12.9: **131 tests, OK in 67.435s**.
+Measured on 2026-12-20 on Windows / Python 3.12.9: **133 tests, OK in 73.327s**.
 
 - **Membership vs Python bytes `re`** across a curated corpus covering empty language, empty string, dot/newline/NUL, negated classes, nullable repeats, nested epsilon cycles, counted quantifiers and escapes.
 - **Witness minimality** for curated different pairs checked against independent Python-re shortlex enumeration; includes exhaustive all-256-byte enumeration for witnesses of length ≤ 2, plus a 5-byte high-byte witness (`\x80\x00\x00\x00\x00`) and a longer `{7}` vs `{8}` suffix witness.
@@ -330,9 +330,9 @@ Measured on 2026-12-20 on Windows / Python 3.12.9: **131 tests, OK in 67.435s**.
 - **CLI contract:** subprocess tests for plain/JSON output, both pattern sides, all documented exit codes, dash-leading patterns, the `--` terminator, and invalid flag values.
 - **Scoped witnesses:** unit tests for `--printable`/`--within` cover shortest scoped witness, an empty witness, NONE despite a global difference, shortlex order, product/work UNDECIDED, and scope-replay invariants; CLI tests cover plain/JSON shapes, invalid scope patterns and the mutually exclusive flags.
 - **Directional migration reports:** unit tests for `--directions` cover the range-change example (`b'aa'` old-only, `b'aaaaaa'` new-only), one-sided differences, scope filtering per direction, high-byte directions, empty-string/empty-language scopes, partial `UNDECIDED` when a budget ends after one direction is found, and replay wiring; CLI tests cover plain and JSON reports and scope-budget isolation.
-- **Migration contracts and generated policy-conformance tests:** 26 tests cover the strict JSON schema (duplicate keys, printable-ASCII names), `BLOCKED`/`PASS`/`UNDECIDED` policy decisions, JSON error paths including adversarial int-limit and deeply nested JSON, CLI exit codes, generated `unittest` modules compiling and running with `re.DOTALL`, allowed-direction passing tests, blocked-direction failing tests, independent replay budgets, actual validator execution (`VERIFIED`/`MISMATCH`), and validator-backed generated tests. Contract mutants cover policy, adversarial JSON, validator-mismatch enforcement and generation/replay regressions.
-- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **23** plausible mutations across parser, engine, scope/direction/contract search and CLI, and runs the full suite. A red result counts only with a completed `Ran 131 tests` and `FAILED (` summary. **Baseline PASS; 23/23 mutants killed** (full run about thirty minutes on the development machine).
-- **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `981468b`, 126 tests) passed all six jobs, including the metrics consistency check.
+- **Migration contracts and generated policy-conformance tests:** 28 tests cover the strict JSON schema (duplicate keys, printable-ASCII names), `BLOCKED`/`PASS`/`UNDECIDED` policy decisions, JSON error paths including adversarial int-limit and deeply nested JSON, CLI exit codes, generated `unittest` modules compiling and running with `re.DOTALL`, allowed-direction passing tests, blocked-direction failing tests, independent replay budgets, actual validator execution (`VERIFIED`/`MISMATCH`), strict boolean return checks, raised-exception/`SystemExit` containment, and validator-backed generated tests using exact `assertIs` booleans. Contract mutants cover policy, adversarial JSON, validator non-bool acceptance, mismatch enforcement and generation/replay regressions.
+- **Planted-defect check:** `python tools/mutation_probe.py` copies the package/tests to a temp directory, applies one of **24** plausible mutations across parser, engine, scope/direction/contract search and CLI, and runs the full suite. A red result counts only with a completed `Ran 133 tests` and `FAILED (` summary. **Baseline PASS; 24/24 mutants killed** (full run about thirty-four minutes on the development machine).
+- **CI:** the same documented test command runs on GitHub Actions for Ubuntu and Windows × Python 3.10, 3.12 and 3.14. The final code-bearing run (commit `3a0b330`, 131 tests) passed all six jobs, including the metrics consistency check and the migration policy gate demo (`tools/migration_gate_demo.py`).
 - **Docs consistency:** `python tools/check_claims.py` dynamically counts test cases and mutant definitions and compares README, claims ledger and verification record; `--self-test` plants stale 58-, 71-, and 9-mutant values plus a mixed current/stale paragraph and requires rejection. CI runs the check.
 
 Claims and their evidence are listed in [`docs/CLAIMS.md`](docs/CLAIMS.md); the raw verification notes are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).

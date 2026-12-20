@@ -11,15 +11,17 @@ Environment sampled on 2026-12-19:
 
 ```text
 python -m unittest discover -s tests -t . -q
-Ran 131 tests in 67.435s
+Ran 133 tests in 73.327s
 OK
 ```
 
-An anonymous clean clone of public commit `981468b` (on
-`feature/contract-json-hardening`, later merged to `main`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 126 tests in 66.904s` /
+A clean clone (authenticated; the owner keeps the repository private during
+development) of commit `3a0b330` (on `feature/validator-adapters`, later
+merged to `main`) independently ran
+`python -m unittest discover -s tests -t . -q` → `Ran 131 tests in 72.128s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
-`tools/demo.py` → `Guided demo checks: PASS`; `witness --version` → 1.3.1;
+`tools/demo.py` → `Guided demo checks: PASS`; `tools/migration_gate_demo.py` →
+`Migration gate demo: PASS`; `witness --version` → 1.4.0;
 `python -m witness.contracts examples/username-migration.json` → `Decision: BLOCKED`, exit 1.
 
 The suite contains:
@@ -38,43 +40,44 @@ The suite contains:
 | `test_fuzz.py` | 3000 random noise patterns and 1500 mutations; typed errors only, non-vacuity checks |
 
 Test outcomes are deterministic for the fixed seeds. Elapsed time is
-machine-dependent; the completed test count at this record is 131.
+machine-dependent; the completed test count at this record is 133.
 
 ## 2. Mutation probe
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (80.24s, 131 tests)
-01 dot_only_matches_NUL: KILLED (67.35s; FAILED (failures=470))
-02 required_repeat_copies_dropped: KILLED (71.90s; FAILED (failures=266, errors=1))
-03 optional_repeat_copies_dropped: KILLED (61.96s; FAILED (failures=135, errors=1))
-04 witness_path_not_reversed: KILLED (77.56s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (70.14s; FAILED (failures=52, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (80.39s; FAILED (failures=20))
-07 diff_acceptance_check_removed: KILLED (67.10s; FAILED (failures=164))
-08 newline_escape_decodes_to_vertical_tab: KILLED (81.02s; FAILED (failures=113))
-09 start_epsilon_closure_omitted: KILLED (53.31s; FAILED (failures=1331, errors=2))
-10 negated_class_ignores_negation: KILLED (82.57s; FAILED (failures=208))
-11 reversed_class_range_accepted: KILLED (70.88s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (76.43s; FAILED (failures=17))
-13 highest_byte_dfa_transition_dropped: KILLED (70.98s; FAILED (failures=3))
-14 witness_replay_work_uncharged: KILLED (82.98s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (67.96s; FAILED (failures=3, errors=4))
-16 new_only_direction_ignored: KILLED (80.10s; FAILED (failures=20, errors=1))
-17 scoped_witness_synthesized_despite_undecided_direction: KILLED (71.87s; FAILED (failures=1))
-18 contract_narrowing_policy_ignored: KILLED (82.42s; FAILED (failures=6))
-19 contract_undecided_treated_as_pass: KILLED (72.15s; FAILED (failures=2))
-20 contract_generated_tests_without_dotall: KILLED (82.97s; FAILED (failures=1))
-21 directional_replay_shares_work_budget: KILLED (70.04s; FAILED (failures=3))
-22 contract_adversarial_json_decode_untyped: KILLED (85.44s; FAILED (failures=2))
-23 validator_execution_mismatch_ignored: KILLED (72.61s; FAILED (failures=1))
-SUMMARY: 23/23 mutants killed; ALL GOOD; 1780.9s
+CONTROL baseline: PASS (88.99s, 133 tests)
+01 dot_only_matches_NUL: KILLED (74.85s; FAILED (failures=470))
+02 required_repeat_copies_dropped: KILLED (78.80s; FAILED (failures=268, errors=1))
+03 optional_repeat_copies_dropped: KILLED (66.69s; FAILED (failures=136, errors=1))
+04 witness_path_not_reversed: KILLED (85.96s; FAILED (failures=4, errors=35))
+05 empty_string_difference_never_checked: KILLED (76.03s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (89.23s; FAILED (failures=20))
+07 diff_acceptance_check_removed: KILLED (74.24s; FAILED (failures=164))
+08 newline_escape_decodes_to_vertical_tab: KILLED (90.06s; FAILED (failures=113))
+09 start_epsilon_closure_omitted: KILLED (58.18s; FAILED (failures=1333, errors=2))
+10 negated_class_ignores_negation: KILLED (90.39s; FAILED (failures=208))
+11 reversed_class_range_accepted: KILLED (77.72s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (84.76s; FAILED (failures=17))
+13 highest_byte_dfa_transition_dropped: KILLED (80.74s; FAILED (failures=3))
+14 witness_replay_work_uncharged: KILLED (91.85s; FAILED (failures=1))
+15 scope_acceptance_ignored: KILLED (76.26s; FAILED (failures=3, errors=4))
+16 new_only_direction_ignored: KILLED (87.36s; FAILED (failures=21, errors=1))
+17 scoped_witness_synthesized_despite_undecided_direction: KILLED (79.00s; FAILED (failures=1))
+18 contract_narrowing_policy_ignored: KILLED (90.71s; FAILED (failures=6))
+19 contract_undecided_treated_as_pass: KILLED (78.04s; FAILED (failures=2))
+20 contract_generated_tests_without_dotall: KILLED (91.14s; FAILED (failures=1))
+21 directional_replay_shares_work_budget: KILLED (77.40s; FAILED (failures=3))
+22 contract_adversarial_json_decode_untyped: KILLED (91.78s; FAILED (failures=2))
+23 validator_execution_mismatch_ignored: KILLED (77.52s; FAILED (failures=3))
+24 validator_nonbool_return_accepted: KILLED (90.57s; FAILED (failures=1))
+SUMMARY: 24/24 mutants killed; ALL GOOD; 2048.9s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 131 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 133 tests` count. An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -183,7 +186,7 @@ python tools/mutation_probe.py
 python -m witness --help
 ```
 
-`tools/mutation_probe.py` needs no external packages but takes roughly thirty
+`tools/mutation_probe.py` needs no external packages but takes roughly thirty-four
 minutes because it runs the full suite once per mutant. The extra probes
 described by reviewers were exploratory; they are not counted as repository
 test claims. Reproducible in-repo oracle claims are the fixed-seed tests in
@@ -198,6 +201,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50614776648` on final code-bearing commit `981468b`: **all 6 jobs
+Run `50621144394` on final code-bearing commit `3a0b330`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.

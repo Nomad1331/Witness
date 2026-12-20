@@ -35,16 +35,16 @@ class TestUsernameMigration(unittest.TestCase):
         # BLOCKED narrowing: policy expects NEW to still accept.
         self.assertIsNotNone(self.OLD.fullmatch(value))
         self.assertIsNotNone(self.NEW.fullmatch(value))
-        self.assertTrue(OLD_VALIDATOR(value))
-        self.assertTrue(NEW_VALIDATOR(value))
+        self.assertIs(OLD_VALIDATOR(value), True)
+        self.assertIs(NEW_VALIDATOR(value), True)
 
     def test_2_new_only_widening(self):
         value = b'aaaaaa'  # new_only
         self._check_domain(value)
         self.assertIsNotNone(self.NEW.fullmatch(value))
         self.assertIsNone(self.OLD.fullmatch(value))
-        self.assertFalse(OLD_VALIDATOR(value))
-        self.assertTrue(NEW_VALIDATOR(value))
+        self.assertIs(OLD_VALIDATOR(value), False)
+        self.assertIs(NEW_VALIDATOR(value), True)
 
 
 if __name__ == "__main__":
