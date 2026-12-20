@@ -6,9 +6,9 @@ import unittest
 
 
 class TestUsernameMigration(unittest.TestCase):
-    OLD = re.compile(b'[a-z]{2,5}')
-    NEW = re.compile(b'[a-z]{3,6}')
-    DOMAIN = re.compile(b'[a-z]{2,6}')
+    OLD = re.compile(b'[a-z]{2,5}', re.DOTALL)
+    NEW = re.compile(b'[a-z]{3,6}', re.DOTALL)
+    DOMAIN = re.compile(b'[a-z]{2,6}', re.DOTALL)
 
     def _check_domain(self, value):
         if hasattr(self, "DOMAIN"):

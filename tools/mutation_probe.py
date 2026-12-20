@@ -146,6 +146,18 @@ MUTATIONS = (
         "    elif unresolved:\n        decision = \"UNDECIDED\"",
         "    elif False:\n        decision = \"UNDECIDED\"",
     ),
+    Mutation(
+        "contract_generated_tests_without_dotall",
+        "witness/contracts.py",
+        "        f\"    OLD = re.compile({old_literal}, re.DOTALL)\",\n        f\"    NEW = re.compile({new_literal}, re.DOTALL)\",",
+        "        f\"    OLD = re.compile({old_literal})\",\n        f\"    NEW = re.compile({new_literal})\",",
+    ),
+    Mutation(
+        "directional_replay_shares_work_budget",
+        "witness/automata.py",
+        "            verify_work = _WorkBudget(limits.max_work_units)",
+        "            verify_work = work",
+    ),
 )
 
 

@@ -334,7 +334,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(payload["scope"]["directions"]["first_only"]["status"], "UNDECIDED")
         self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "UNDECIDED")
 
-    def test_directions_keeps_scoped_witness_minimal_when_replay_is_undecided(self):
+    def test_directions_keeps_scoped_witness_minimal_with_tight_replay_work(self):
         base = [
             "--json", "--max-work-units", "50", "--within", "[ab]{1,3}",
             "(?:ab*)?", "(a|b)",
@@ -345,7 +345,9 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(payload["scope"]["status"], "FOUND")
         self.assertEqual(payload["scope"]["witness"]["hex"], "62")
         self.assertEqual(payload["scope"]["witness"]["accepted_by"], "second")
-        self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "UNDECIDED")
+        self.assertEqual(payload["scope"]["directions"]["first_only"]["status"], "FOUND")
+        self.assertEqual(payload["scope"]["directions"]["second_only"]["status"], "FOUND")
+        self.assertEqual(payload["scope"]["directions"]["second_only"]["witness"]["hex"], "62")
 
         without = run_cli(*base)
         plain_payload = json.loads(without.stdout)
@@ -362,6 +364,25 @@ class CliContractTests(unittest.TestCase):
         printable_payload = json.loads(printable.stdout)
         self.assertEqual(printable_payload["scope"]["witness"]["hex"], "61")
         self.assertEqual(printable_payload["scope"]["witness"]["accepted_by"], "second")
+
+    def test_partial_directional_results_never_synthesise_scoped_witness(self):
+        from witness.automata import DirectionOutcome, DirectionalSearch
+        from witness.cli import _scoped_from_directions
+
+        partial = DirectionalSearch(
+            DirectionOutcome("FOUND", b"ab"),
+            DirectionOutcome("UNDECIDED", reason="product_states"),
+        )
+        self.assertIsNone(_scoped_from_directions(partial))
+        complete = DirectionalSearch(
+            DirectionOutcome("FOUND", b"ab"),
+            DirectionOutcome("FOUND", b"b"),
+        )
+        synthesized = _scoped_from_directions(complete)
+        self.assertIsNotNone(synthesized)
+        assert synthesized is not None
+        self.assertEqual(synthesized.witness, b"b")
+        self.assertEqual(synthesized.accepted_by, "second")
 
 
 if __name__ == "__main__":

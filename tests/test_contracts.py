@@ -11,6 +11,7 @@ from witness.contracts import (
     ContractError,
     evaluate_contract,
     generate_unittest,
+    load_contract,
     parse_contract,
 )
 from witness.limits import Limits
@@ -60,6 +61,24 @@ class ContractParsingTests(unittest.TestCase):
         document["extra"] = 1
         with self.assertRaises(ContractError):
             parse_contract(document)
+
+    def test_names_are_printable_ascii_only(self):
+        for unsafe in ("用户", "a\x00b", "a\nb", "\ud800"):
+            document = contract_document()
+            document["validator"]["name"] = unsafe
+            with self.subTest(name=repr(unsafe)), self.assertRaises(ContractError):
+                parse_contract(document)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        path = Path(tempfile.mkdtemp()) / "duplicate.json"
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        path.write_text(
+            '{"validator":{"name":"x"},"old":{"pattern":"a"},"new":{"pattern":"b"},'
+            '"policy":{"allow_narrowing":false,"allow_narrowing":true,"allow_widening":true}}',
+            encoding="utf-8",
+        )
+        with self.assertRaises(ContractError):
+            load_contract(path)
         document = contract_document()
         document["policy"]["allow_narrowing"] = "false"
         with self.assertRaises(ContractError):
@@ -125,6 +144,37 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertEqual(decision.directions.second_only.witness, b"")
         self.assertEqual(decision.decision, "UNDECIDED")
         self.assertEqual(decision.violations, ())
+
+    def test_replay_budget_does_not_demote_a_found_violation(self):
+        document = contract_document(allow_widening=False, allow_narrowing=True)
+        document["old"]["pattern"] = "[a-z]{3,6}"
+        document["new"]["pattern"] = "[a-z]{2,5}"
+        del document["domain"]
+        decision = evaluate_contract(
+            parse_contract(document), Limits(max_work_units=410)
+        )
+        self.assertEqual(decision.decision, "BLOCKED")
+        self.assertEqual(decision.violations, ("UNEXPECTED_WIDENING",))
+        self.assertEqual(decision.directions.second_only.status, "FOUND")
+        self.assertEqual(decision.directions.second_only.witness, b"aa")
+
+    def test_generated_tests_use_dotall_like_witness(self):
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = "\\n."
+        document["new"]["pattern"] = "\\n[\\x00-\\x09]"
+        del document["domain"]
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.decision, "PASS")
+        self.assertEqual(decision.directions.first_only.witness, b"\n\n")
+        source = generate_unittest(decision)
+        self.assertIn("re.compile(b'\\\\n.', re.DOTALL)", source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dotall_test.py"
+            path.write_text(source, encoding="utf-8")
+            finished = subprocess.run(
+                [sys.executable, str(path)], text=True, capture_output=True, check=False
+            )
+            self.assertEqual(finished.returncode, 0, finished.stderr)
 
     def test_generated_unittest_is_executable_and_checks_both_sides(self):
         decision = evaluate_contract(parse_contract(contract_document(allow_narrowing=True)))
@@ -209,6 +259,51 @@ class ContractCliTests(unittest.TestCase):
         )
         self.assertEqual(undecided.returncode, 3)
         self.assertEqual(json.loads(undecided.stdout)["decision"], "UNDECIDED")
+
+    def test_cli_json_errors_are_json_and_names_are_safe(self):
+        limited = run_contract(
+            str(self.contract_path), "--json", "--max-nfa-states", "1"
+        )
+        self.assertEqual(limited.returncode, 3)
+        self.assertEqual(json.loads(limited.stdout)["decision"], "UNDECIDED")
+        self.assertEqual(json.loads(limited.stdout)["resource"], "nfa_states")
+
+        broken = self.temp / "broken.json"
+        broken.write_text(
+            json.dumps({
+                "validator": {"name": "username"},
+                "old": {"pattern": "("},
+                "new": {"pattern": "b"},
+                "policy": {"allow_narrowing": False, "allow_widening": False},
+            }),
+            encoding="utf-8",
+        )
+        invalid = run_contract(str(broken), "--json")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(json.loads(invalid.stdout)["decision"], "INVALID")
+        self.assertIn("old pattern", json.loads(invalid.stdout)["error"])
+
+        for unsafe in ("x\nimport os\n#", "用户", "a\x00b"):
+            document = contract_document()
+            document["validator"]["name"] = unsafe
+            self.contract_path.write_text(json.dumps(document), encoding="utf-8")
+            rejected = run_contract(str(self.contract_path), "--emit-test", str(self.temp / "x.py"))
+            self.assertEqual(rejected.returncode, 2)
+            self.assertFalse((self.temp / "x.py").exists())
+
+    def test_cli_contract_work_budget_keeps_blocked_widening(self):
+        document = contract_document(allow_widening=False, allow_narrowing=True)
+        document["old"]["pattern"] = "[a-z]{3,6}"
+        document["new"]["pattern"] = "[a-z]{2,5}"
+        del document["domain"]
+        self.contract_path.write_text(json.dumps(document), encoding="utf-8")
+        result = run_contract(
+            str(self.contract_path), "--json", "--max-work-units", "410"
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["decision"], "BLOCKED")
+        self.assertEqual(payload["violations"], ["UNEXPECTED_WIDENING"])
 
 
 if __name__ == "__main__":

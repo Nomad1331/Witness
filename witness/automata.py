@@ -711,18 +711,23 @@ def find_directional_witnesses(
     ) -> DirectionOutcome:
         if record is not None:
             witness, first_state, second_state, scope_state = record
+            # Each FOUND direction gets its own fresh replay budget. A shared
+            # remaining budget let a longer allowed witness consume the work
+            # before a shorter disallowed witness was verified, wrongly
+            # demoting a proven policy violation to UNDECIDED.
+            verify_work = _WorkBudget(limits.max_work_units)
             try:
                 if scope_dfa is not None:
                     actual = _verify_scoped_witness(
                         first_nfa, second_nfa, scope_nfa,
                         first_dfa, second_dfa, scope_dfa,
-                        first_state, second_state, scope_state, witness, work,
+                        first_state, second_state, scope_state, witness, verify_work,
                     )
                 else:
                     actual = _verify_witness(
                         first_nfa, second_nfa,
                         first_dfa, second_dfa,
-                        first_state, second_state, witness, work,
+                        first_state, second_state, witness, verify_work,
                     )
             except ResourceLimit as error:
                 return DirectionOutcome("UNDECIDED", reason=error.resource)
