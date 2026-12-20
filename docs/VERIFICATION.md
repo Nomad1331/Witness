@@ -16,12 +16,12 @@ OK
 ```
 
 A clean clone (authenticated; the owner keeps the repository private during
-development) of commit `ba66fd8` (on `feature/validator-conformance`, later
+development) of commit `f396df4` (on `feature/external-case-study`, later
 merged to `main`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 138 tests in 91.449s` /
+`python -m unittest discover -s tests -t . -q` → `Ran 140 tests in 61.859s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
 `tools/demo.py` → `Guided demo checks: PASS`; `tools/migration_gate_demo.py` →
-`Migration gate demo: PASS`; `witness --version` → 1.5.0;
+`Migration gate demo: PASS`; `python case_studies/validators_mac/reproduce.py` → all five checks PASS; `witness --version` → 1.5.1;
 `python -m witness.contracts examples/username-migration.json` → `Decision: BLOCKED`, exit 1.
 
 The suite contains:
@@ -185,7 +185,7 @@ changes are claimed here. Those changes were:
   lengths, `NO_ELIGIBLE_PROBES` when zero) plus the real upstream MAC case.
   Final state 140 tests / 35 contract tests / 25 mutants.
 
-- external upstream case study (v1.5.0 working tree): `case_studies/validators_mac/reproduce.py`
+- external upstream case study (v1.5.1): `case_studies/validators_mac/reproduce.py`
   pins python-validators/validators parent `54404420...` and fix
   `402b3517...`; vendored old/new `mac_address.py` + `utils.py` hashes match;
   actual old returns True and new returns False on `b'00-00-00-00-00:00'`;
@@ -219,6 +219,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50641811022` on final code-bearing commit `ba66fd8`: **all 6 jobs
+Run `50654901141` on final code-bearing commit `f396df4`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.
