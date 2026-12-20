@@ -290,6 +290,73 @@ class ContractEvaluationTests(unittest.TestCase):
                 sys.path.remove(directory)
 
 
+    def test_conformance_probes_catch_stale_declarations_on_equal_patterns(self):
+        document = contract_document(allow_narrowing=True)
+        document["new"]["pattern"] = document["old"]["pattern"]
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        document["new"]["validator"] = "examples.username_validator:new_validate"
+        decision = evaluate_contract(parse_contract(document))
+        self.assertEqual(decision.directions.first_only.status, "NONE")
+        self.assertEqual(decision.directions.second_only.status, "NONE")
+        self.assertEqual(decision.decision, "MISMATCH")
+        self.assertGreater(decision.conformance_probes, 0)
+        self.assertTrue(decision.conformance_divergences)
+
+    def test_noisy_badstr_and_attr_trap_validators_are_contained(self):
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = "a"
+        document["new"]["pattern"] = "a"
+        document["old"]["validator"] = "examples.username_validator:noisy_old_validate"
+        document["new"]["validator"] = "examples.username_validator:noisy_new_validate"
+        del document["domain"]
+        noisy = evaluate_contract(parse_contract(document))
+        self.assertEqual(noisy.decision, "PASS")
+        self.assertGreater(noisy.conformance_probes, 0)
+        self.assertEqual(noisy.conformance_divergences, ())
+
+        document["old"]["validator"] = "examples.username_validator:badstr_old_validate"
+        badstr = evaluate_contract(parse_contract(document))
+        self.assertEqual(badstr.decision, "MISMATCH")
+        self.assertTrue(
+            any("BadStrError" in (item.detail or "") for item in badstr.conformance_divergences)
+        )
+
+        document["old"]["validator"] = "examples.attr_trap:old_validate"
+        document["new"]["validator"] = "examples.attr_trap:new_validate"
+        with self.assertRaises(ContractError):
+            evaluate_contract(parse_contract(document))
+
+    def test_generated_validator_import_exit_zero_is_a_nonzero_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            module_path = Path(directory) / "v_exit0.py"
+            module_path.write_text(
+                "def old_validate(value):\n    return value == b'a'\n"
+                "def new_validate(value):\n    return value == b'b'\n",
+                encoding="utf-8",
+            )
+            sys.path.insert(0, directory)
+            try:
+                document = contract_document(allow_narrowing=True)
+                del document["domain"]
+                document["old"]["pattern"] = "a"
+                document["new"]["pattern"] = "b"
+                document["old"]["validator"] = "v_exit0:old_validate"
+                document["new"]["validator"] = "v_exit0:new_validate"
+                decision = evaluate_contract(parse_contract(document))
+                source = generate_unittest(decision)
+            finally:
+                sys.path.remove(directory)
+                sys.modules.pop("v_exit0", None)
+            module_path.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            generated = Path(directory) / "exit_zero_test.py"
+            generated.write_text(source, encoding="utf-8")
+            finished = subprocess.run(
+                [sys.executable, str(generated)], cwd=directory,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertNotEqual(finished.returncode, 0)
+
+
 class ContractCliTests(unittest.TestCase):
     def setUp(self):
         self._temp = tempfile.TemporaryDirectory()
@@ -439,6 +506,39 @@ class ContractCliTests(unittest.TestCase):
             [check["status"] for check in payload["execution_checks"]],
             ["VERIFIED", "VERIFIED"],
         )
+
+    def test_cli_noisy_json_stays_clean_and_unicode_plain_output_is_safe(self):
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = "a"
+        document["new"]["pattern"] = "a"
+        document["old"]["validator"] = "examples.username_validator:noisy_old_validate"
+        document["new"]["validator"] = "examples.username_validator:noisy_new_validate"
+        del document["domain"]
+        self.contract_path.write_text(json.dumps(document), encoding="utf-8")
+        noisy = run_contract(str(self.contract_path), "--json")
+        self.assertEqual(noisy.returncode, 0)
+        payload = json.loads(noisy.stdout)
+        self.assertEqual(payload["decision"], "PASS")
+        self.assertEqual(payload["conformance"]["status"], "NO_DIVERGENCE_OBSERVED")
+        self.assertEqual(noisy.stderr, "")
+
+        document = contract_document()
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        document["new"]["validator"] = "examples.username_validator:nonascii_new_validate"
+        self.contract_path.write_text(json.dumps(document), encoding="utf-8")
+        unsafe = run_contract(str(self.contract_path))
+        self.assertEqual(unsafe.returncode, 5)
+        self.assertIn("Decision: MISMATCH", unsafe.stdout)
+        self.assertNotIn("Traceback", unsafe.stderr)
+
+    def test_cli_attr_trap_is_invalid_json_not_a_process_exit(self):
+        document = contract_document()
+        document["old"]["validator"] = "examples.attr_trap:old_validate"
+        document["new"]["validator"] = "examples.attr_trap:new_validate"
+        self.contract_path.write_text(json.dumps(document), encoding="utf-8")
+        result = run_contract(str(self.contract_path), "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout)["decision"], "INVALID")
 
 
 if __name__ == "__main__":

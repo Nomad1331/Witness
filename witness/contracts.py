@@ -6,7 +6,9 @@ Run with: python -m witness.contracts migration.json [--json] [--emit-test PATH]
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
+import io
 import json
 import os
 import re
@@ -54,12 +56,25 @@ class ValidatorCheck:
 
 
 @dataclass(frozen=True, slots=True)
+class ConformanceDivergence:
+    probe: bytes
+    old_expected: bool
+    new_expected: bool
+    old_actual: bool | None
+    new_actual: bool | None
+    status: str
+    detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ContractDecision:
     contract: MigrationContract
     directions: DirectionalSearch
     decision: str
     violations: tuple[str, ...]
     execution_checks: tuple[ValidatorCheck, ...] = ()
+    conformance_probes: int = 0
+    conformance_divergences: tuple[ConformanceDivergence, ...] = ()
 
 
 def _section(document: dict[str, Any], key: str, required: bool = True) -> dict[str, Any] | None:
@@ -154,28 +169,93 @@ def load_contract(path: str | Path) -> MigrationContract:
 
 
 def _load_validator(reference: str):
+    def safe_error(error: BaseException) -> str:
+        try:
+            name = type(error).__name__
+        except BaseException:
+            name = "exception"
+        try:
+            message = str(error)
+        except BaseException:
+            message = "<unprintable error>"
+        return f"{name}: {message}"
+
+    sink = io.StringIO()
     module_name, _, attribute = reference.partition(":")
     try:
-        target = importlib.import_module(module_name)
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            target = importlib.import_module(module_name)
     except BaseException as error:
-        raise ContractError(f"cannot import validator {reference}: {type(error).__name__}: {error}") from error
+        raise ContractError(f"cannot import validator {reference}: {safe_error(error)}") from None
     for part in attribute.split("."):
-        if not part or not hasattr(target, part):
-            raise ContractError(f"validator {reference} has no attribute {part!r}")
-        target = getattr(target, part)
+        if not part:
+            raise ContractError(f"validator {reference} has an empty attribute name")
+        try:
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                target = getattr(target, part)
+        except BaseException as error:
+            raise ContractError(
+                f"validator {reference} has no accessible attribute {part!r}: {safe_error(error)}"
+            ) from None
     if not callable(target):
         raise ContractError(f"validator {reference} is not callable")
     return target
 
 
 def _call_validator(function, witness: bytes) -> tuple[bool | None, str | None]:
+    sink = io.StringIO()
     try:
-        result = function(witness)
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            result = function(witness)
     except BaseException as error:
-        return None, f"{type(error).__name__}: {error}"
+        try:
+            name = type(error).__name__
+        except BaseException:
+            name = "exception"
+        try:
+            message = str(error)
+        except BaseException:
+            message = "<unprintable error>"
+        return None, f"{name}: {message}"
     if type(result) is not bool:
-        return None, f"returned {type(result).__name__}, expected bool"
+        try:
+            name = type(result).__name__
+        except BaseException:
+            name = "value"
+        return None, f"returned {name}, expected bool"
     return result, None
+
+
+def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[bytes]:
+    """Deterministic boundary-biased probes; bounded evidence, never a proof."""
+
+    alphabet = {
+        0x00, 0x09, 0x0A, 0x0D, 0x20, 0x2D, 0x30, 0x41, 0x5F,
+        0x61, 0x7A, 0x80, 0xFF,
+    }
+    for pattern in (contract.old, contract.new, contract.domain or ""):
+        for character in pattern:
+            if character.isascii() and character.isalnum():
+                alphabet.add(ord(character))
+    ordered = sorted(alphabet)
+    probes: list[bytes] = []
+    seen: set[bytes] = set()
+
+    def add(probe: bytes) -> None:
+        if probe not in seen and len(probes) < limit:
+            seen.add(probe)
+            probes.append(probe)
+
+    add(b"")
+    for byte in ordered:
+        add(bytes((byte,)))
+    for length in range(2, 17):
+        for byte in ordered:
+            add(bytes((byte,)) * length)
+    for first in ordered:
+        for second in ordered:
+            add(bytes((first, second)))
+    return probes
 
 
 def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMITS) -> ContractDecision:
@@ -236,8 +316,54 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
             ))
     if any(check.status != "VERIFIED" for check in execution_checks):
         decision = "MISMATCH"
+    conformance_probes = 0
+    conformance_divergences: list[ConformanceDivergence] = []
+    if (
+        contract.old_validator is not None
+        and contract.new_validator is not None
+        and all(check.status == "VERIFIED" for check in execution_checks)
+    ):
+        old_validator = _load_validator(contract.old_validator)
+        new_validator = _load_validator(contract.new_validator)
+        old_declared = re.compile(contract.old.encode("ascii"), re.DOTALL)
+        new_declared = re.compile(contract.new.encode("ascii"), re.DOTALL)
+        domain_declared = (
+            re.compile(contract.domain.encode("ascii"), re.DOTALL)
+            if contract.domain is not None
+            else None
+        )
+        for probe in _conformance_probes(contract):
+            if domain_declared is not None and not domain_declared.fullmatch(probe):
+                continue
+            conformance_probes += 1
+            old_expected = bool(old_declared.fullmatch(probe))
+            new_expected = bool(new_declared.fullmatch(probe))
+            old_actual, old_error = _call_validator(old_validator, probe)
+            new_actual, new_error = _call_validator(new_validator, probe)
+            errors = [error for error in (old_error, new_error) if error is not None]
+            if errors:
+                status, detail = "ERROR", "; ".join(errors)
+            elif old_actual == old_expected and new_actual == new_expected:
+                continue
+            else:
+                status = "MISMATCH"
+                detail = (
+                    f"declared old={old_expected} new={new_expected}; "
+                    f"actual old={old_actual} new={new_actual}"
+                )
+            conformance_divergences.append(ConformanceDivergence(
+                probe, old_expected, new_expected, old_actual, new_actual, status, detail
+            ))
+            decision = "MISMATCH"
+            break
     return ContractDecision(
-        contract, directions, decision, tuple(violations), tuple(execution_checks)
+        contract,
+        directions,
+        decision,
+        tuple(violations),
+        tuple(execution_checks),
+        conformance_probes,
+        tuple(conformance_divergences),
     )
 
 
@@ -274,9 +400,12 @@ def generate_unittest(decision: ContractDecision) -> str:
             "",
             "def _load_validator(reference):",
             "    module_name, attribute = reference.split(':', 1)",
-            "    target = importlib.import_module(module_name)",
-            "    for part in attribute.split('.'):",
-            "        target = getattr(target, part)",
+            "    try:",
+            "        target = importlib.import_module(module_name)",
+            "        for part in attribute.split('.'):",
+            "            target = getattr(target, part)",
+            "    except BaseException as error:",
+            "        raise RuntimeError('validator import failed: ' + type(error).__name__) from None",
             "    return target",
             "",
             f"OLD_VALIDATOR = _load_validator({contract.old_validator!r})",
@@ -401,6 +530,23 @@ def decision_json(decision: ContractDecision) -> dict[str, Any]:
         }
         for check in decision.execution_checks
     ]
+    if contract.old_validator is not None:
+        payload["conformance"] = {
+            "probes_checked": decision.conformance_probes,
+            "status": "DIVERGENCE" if decision.conformance_divergences else "NO_DIVERGENCE_OBSERVED",
+            "divergences": [
+                {
+                    "probe": {"repr": repr(item.probe), "hex": item.probe.hex(), "length": len(item.probe)},
+                    "old_expected": item.old_expected,
+                    "new_expected": item.new_expected,
+                    "old_actual": item.old_actual,
+                    "new_actual": item.new_actual,
+                    "status": item.status,
+                    **({"detail": item.detail} if item.detail is not None else {}),
+                }
+                for item in decision.conformance_divergences
+            ],
+        }
     return payload
 
 
@@ -446,6 +592,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except Exception:
+            pass
     try:
         contract = load_contract(args.contract)
     except ContractError as error:
@@ -546,6 +697,18 @@ def main(argv: list[str] | None = None) -> int:
                 f"(old={check.old_actual}, new={check.new_actual})"
                 + (f" {check.detail}" if check.detail is not None else "")
             )
+        if contract.old_validator is not None:
+            if decision.conformance_divergences:
+                item = decision.conformance_divergences[0]
+                print(
+                    f"Conformance: DIVERGENCE on probe {item.probe!r} "
+                    f"after {decision.conformance_probes} probes: {item.detail}"
+                )
+            else:
+                print(
+                    f"Conformance: no divergence observed across "
+                    f"{decision.conformance_probes} deterministic probes (not a proof)."
+                )
         if args.emit_test:
             print(f"Regression tests written: {args.emit_test}")
     return {"PASS": 0, "BLOCKED": 1, "UNDECIDED": 3, "MISMATCH": 5}[decision.decision]

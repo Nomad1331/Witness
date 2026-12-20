@@ -42,3 +42,29 @@ def raises_validate(value: bytes):
 def exits_validate(value: bytes):
     """Broken adapter: tries to exit the whole process."""
     raise SystemExit(7)
+
+
+class BadStrError(Exception):
+    def __str__(self):
+        raise TypeError("cannot stringify")
+
+
+def noisy_old_validate(value: bytes) -> bool:
+    print("validator says hi", value)
+    return value == b"a"
+
+
+def noisy_new_validate(value: bytes) -> bool:
+    print("validator says hi again", value)
+    return value == b"a"
+
+
+def badstr_old_validate(value: bytes):
+    raise BadStrError()
+
+
+def nonascii_new_validate(value: bytes):
+    raise ValueError("校验器坏了 🚨")
+
+
+print("noisy validator module imported")

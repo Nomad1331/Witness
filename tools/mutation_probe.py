@@ -176,6 +176,12 @@ MUTATIONS = (
         "    if type(result) is not bool:",
         "    if False:",
     ),
+    Mutation(
+        "validator_conformance_divergence_ignored",
+        "witness/contracts.py",
+        "            conformance_divergences.append(ConformanceDivergence(\n                probe, old_expected, new_expected, old_actual, new_actual, status, detail\n            ))\n            decision = \"MISMATCH\"\n            break",
+        "            conformance_divergences.append(ConformanceDivergence(\n                probe, old_expected, new_expected, old_actual, new_actual, status, detail\n            ))\n            break",
+    ),
 )
 
 

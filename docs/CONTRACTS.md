@@ -30,6 +30,16 @@ parser dependency; the field structure mirrors `[validator]`, `[old]`,
   `bool`; an exception or non-bool return is a `MISMATCH`. This executes the
   application's old/new validator code on the witnesses instead of trusting
   the regex declarations alone.
+
+With adapters, Witness also runs a bounded **conformance sample**: up to 512
+deterministic probes (empty input, single bytes, repeated-byte runs up to
+length 16 and two-byte pairs derived from pattern characters plus boundary
+bytes; restricted to the domain if present) are compared with the declared
+regexes. Any divergence, exception or non-bool result makes the decision
+`MISMATCH`; otherwise the report says `NO_DIVERGENCE_OBSERVED` and the plain
+output says "not a proof". Sampling can refute a stale declaration (for
+example equal regexes whose actual functions differ) but cannot certify
+arbitrary Python code.
 - `domain.pattern` is optional. If absent, the domain is all byte strings.
   If present, both directional searches are restricted to that language.
 - `policy.allow_narrowing` and `policy.allow_widening` must both be explicit
@@ -140,8 +150,14 @@ used by the test workflow.
   the stated requirement. Missing domain means unrestricted bytes.
 - Generated tests use Python `re` and `unittest`; they are regression aids,
   not a replacement for reviewing the contract's policy or scope.
-- Contracts are JSON; TOML is not parsed in v1.3.0 to preserve the
+- Contracts are JSON; TOML is not parsed in v1.5.0 to preserve the
   zero-dependency Python 3.10 support.
 - This does not automatically find validators in a repository, edit source
   code, or install a GitHub App. CI integration is a plain command/exit-code
   contract that any workflow can call.
+- Validator modules are imported and called **in-process and unsandboxed**,
+  with no wall-clock timeout or memory isolation. Their stdout/stderr is
+  captured during calls/imports, and exceptions (including `SystemExit`) are
+  mapped to typed errors, but a malicious/hanging validator can still hang or
+  crash the process (e.g. `os._exit`, infinite loop, native crash). Only use
+  validators you trust.
