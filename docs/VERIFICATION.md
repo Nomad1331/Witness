@@ -16,12 +16,12 @@ OK
 ```
 
 A clean clone (authenticated; the owner keeps the repository private during
-development) of commit `1afd80b` (on `feature/semantic-probes`, later
+development) of commit `bcf94f1` (on `feature/char-diverse-probes`, later
 merged to `main`) independently ran
-`python -m unittest discover -s tests -t . -q` → `Ran 140 tests in 98.432s` /
+`python -m unittest discover -s tests -t . -q` → `Ran 141 tests in 98.777s` /
 `OK`; `tools/check_claims.py --self-test` and `tools/check_claims.py` passed;
 `tools/demo.py` → `Guided demo checks: PASS`; `tools/migration_gate_demo.py` →
-`Migration gate demo: PASS`; `python case_studies/validators_mac/reproduce.py` → all five checks PASS; `witness --version` → 1.5.2;
+`Migration gate demo: PASS`; `python case_studies/validators_mac/reproduce.py` → all five checks PASS; `witness --version` → 1.5.3;
 `python -m witness.contracts examples/username-migration.json` → `Decision: BLOCKED`, exit 1.
 
 The suite contains:
@@ -226,6 +226,6 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50659064555` on final code-bearing commit `1afd80b`: **all 6 jobs
+Run `50665369916` on final code-bearing commit `bcf94f1`: **all 6 jobs
 succeeded**, including the two `check_claims.py` steps. The later docs-only
 commits do not change runtime code or tests.
