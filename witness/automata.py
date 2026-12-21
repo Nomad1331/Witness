@@ -1,5 +1,22 @@
 """Thompson NFAs, deterministic subset search, and the public compare API."""
 
+# The engine is deliberately small enough to audit:
+# - A compiled NFA has one accepting state; epsilon edges are the only
+#   zero-width transitions.
+# - A deterministic state is a frozenset of NFA states closed under epsilon.
+#   Its transition for a byte is the closure of every matching NFA successor.
+# - The product contains only pairs reachable from the two start states.
+#   Exhausting it proves equality; reaching one accepting and one rejecting
+#   pair gives a witness. A pair is not accepted just because either side is.
+# - Search order is part of the API: BFS distance first, then byte ascending.
+# - Budgets are counters threaded through every row build and replay. If any
+#   counter is about to exceed a limit, the search raises ResourceLimit and
+#   the CLI maps it to UNDECIDED; exhaustion is never treated as equality.
+# - A found path is replayed by _simulate before it becomes a public witness.
+#   That simulator shares only the compiled NFA, not the search code path.
+# - No operation depends on wall-clock time, hash iteration order, or locale.
+#   This keeps the verdict and the shortest witness reproducible.
+
 from __future__ import annotations
 
 from array import array
@@ -157,6 +174,8 @@ class _NFABuilder:
         return start, end
 
 
+# Fixpoint over all NFA states: a DFA state's acceptance and transitions
+# depend on the closure, and epsilon cycles must converge without recursion.
 def _epsilon_closures(eps: list[list[int]]) -> tuple[int, ...]:
     closures: list[int] = []
     for origin in range(len(eps)):
@@ -203,6 +222,8 @@ def _closed_union(bits: int, closures: tuple[int, ...]) -> int:
     return result
 
 
+# Deterministic work accounting, deliberately not a wall-clock timeout:
+# the same input and caps must produce the same verdict on every machine.
 class _WorkBudget:
     """A shared deterministic counter for the expensive NFA-subset work."""
 
@@ -221,6 +242,9 @@ class _WorkBudget:
             )
 
 
+# Independent membership simulator used to replay every reported witness.
+# It walks state sets rather than the product path, so a search bug cannot
+# silently certify its own witness.
 def _simulate(nfa: NFA, data: bytes, work: _WorkBudget | None = None) -> bool:
     current = nfa.closures[nfa.start]
     accept_bit = 1 << nfa.accept
@@ -248,6 +272,9 @@ def matches(nfa: NFA, data: bytes) -> bool:
     return _simulate(nfa, data)
 
 
+# Lazy subset construction: rows are built only for states reached by BFS.
+# A row groups byte labels with the same target; 256 individual transitions
+# would waste budget without changing the language.
 class _DFA:
     """A lazily materialised deterministic automaton over subset states."""
 
@@ -345,6 +372,9 @@ def _verify_witness(
     return "first" if first_accepts else "second"
 
 
+# Product BFS: visit pairs in non-decreasing distance, try bytes ascending.
+# That ordering makes the first separating successor shortest and, among
+# equal-length witnesses, lexicographically first by unsigned byte value.
 def compare_compiled(
     first_nfa: NFA,
     second_nfa: NFA,
@@ -493,6 +523,8 @@ def _verify_scoped_witness(
     return "first" if first_accepts else "second"
 
 
+# The third DFA answers "is this distinguishing input actually accepted by
+# the declared domain?" without altering the global verdict or exit code.
 def find_scoped_witness(
     first_nfa: NFA,
     second_nfa: NFA,
@@ -597,6 +629,9 @@ def _undecided_directions(reason: str) -> DirectionalSearch:
     return DirectionalSearch(outcome, outcome)
 
 
+# Record the first shortlex witness for each direction independently. If a
+# budget ends the search after one direction is found, keep that result and
+# report only the unresolved side as UNDECIDED.
 def find_directional_witnesses(
     first_nfa: NFA,
     second_nfa: NFA,

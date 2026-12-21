@@ -1,4 +1,8 @@
-"""Deterministic resource budgets. Counts are work, never wall-clock time."""
+"""Deterministic resource budgets. Counts are work, never wall-clock time.
+
+These are work counters rather than wall-clock timeouts: when a counter is
+exhausted the caller must report UNDECIDED or typed refusal, never a guess.
+"""
 
 from dataclasses import dataclass
 

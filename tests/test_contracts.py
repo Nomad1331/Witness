@@ -34,6 +34,12 @@ def contract_document(**policy_overrides):
     }
 
 
+def accept_5000(value: bytes) -> bool:
+    """Validator used by the raised-limit conformance regression."""
+
+    return value == b"a" * 5000
+
+
 def run_contract(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "witness.contracts", *arguments],
@@ -309,15 +315,16 @@ class ContractEvaluationTests(unittest.TestCase):
         document = contract_document(allow_narrowing=True)
         document["old"]["pattern"] = "a{5000}"
         document["new"]["pattern"] = "a{5000}"
-        document["old"]["validator"] = "examples.username_validator:old_validate"
-        document["new"]["validator"] = "examples.username_validator:new_validate"
+        document["old"]["validator"] = "tests.test_contracts:accept_5000"
+        document["new"]["validator"] = "tests.test_contracts:accept_5000"
         del document["domain"]
         raised = evaluate_contract(
             parse_contract(document),
             replace(DEFAULT_LIMITS, max_nfa_states=12000),
         )
-        self.assertIn(raised.decision, {"PASS", "UNDECIDED", "MISMATCH"})
-        self.assertGreater(raised.conformance_probes, 0)
+        self.assertEqual(raised.decision, "PASS")
+        self.assertEqual(raised.conformance_probes, 512)
+        self.assertEqual(raised.conformance_divergences, ())
 
     def test_noisy_badstr_and_attr_trap_validators_are_contained(self):
         document = contract_document(allow_narrowing=True)

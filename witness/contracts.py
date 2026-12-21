@@ -3,6 +3,22 @@
 Run with: python -m witness.contracts migration.json [--json] [--emit-test PATH]
 """
 
+# Contract evaluation composes the exact engine without hiding its boundaries:
+# - The declared old/new/domain patterns are compiled under the caller's Limits;
+#   conformance compiles its own copies under the same Limits, never defaults.
+# - Direction outcomes are independently FOUND, NONE or UNDECIDED. A proven
+#   policy violation (BLOCKED) wins over an unresolved other direction; an
+#   unresolved direction can never become PASS.
+# - Optional validators are run on every FOUND witness. Disagreement, a raise,
+#   a non-bool return or a non-bool truth value yields MISMATCH and exit 5.
+# - Conformance probes are deterministic, domain-filtered and capped. They use
+#   Witness's byte NFA matcher, not Python re, so hostile input cannot trigger
+#   backtracking. Agreement is sampled evidence, never a proof for all inputs.
+# - Generated unittest modules pin the concrete witnesses and policy outcomes;
+#   they intentionally do not claim to enumerate the whole input language.
+# - File writes are atomic and stdout/stderr from validators is captured so a
+#   noisy validator cannot corrupt the machine-readable report.
+
 from __future__ import annotations
 
 import argparse
@@ -325,6 +341,9 @@ def _conformance_probes(
 ) -> list[bytes]:
     """Deterministic boundary-biased probes; bounded evidence, never a proof."""
 
+    # Probes are derived only from the declared ASCII fragment: no mutation
+    # fuzzer, no wall clock, no Python re. The caller's Limits are forwarded to
+    # every compile below so a raised override cannot fail on a default cap.
     alphabet = {
         0x00, 0x09, 0x0A, 0x0D, 0x20, 0x2D, 0x30, 0x41, 0x5F,
         0x61, 0x7A, 0x80, 0xFF,
@@ -488,6 +507,8 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
         # Use Witness's own byte-NFA membership for every probe. Python's re
         # engine can backtrack exponentially on patterns such as (a+)+b; the
         # NFA simulator is linear in probe length and never executes user code.
+        # Each side is compiled once for this conformance phase; membership is a
+        # bitset walk per probe, so 512 probes stay bounded and deterministic.
         old_declared = compile_pattern(contract.old, limits)
         new_declared = compile_pattern(contract.new, limits)
         domain_declared = compile_pattern(contract.domain, limits) if contract.domain is not None else None
@@ -505,6 +526,7 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
             if errors:
                 status, detail = "ERROR", "; ".join(errors)
             elif old_actual == old_expected and new_actual == new_expected:
+                # Agreement on this probe is evidence, never a completeness proof.
                 continue
             else:
                 status = "MISMATCH"

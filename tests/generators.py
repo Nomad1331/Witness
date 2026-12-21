@@ -15,6 +15,14 @@ GENERAL_ATOMS = (
     "\\n",
     "()",
     "\\xff",
+    "\\d",
+    "\\w",
+    "\\s",
+    "\\D",
+    "\\W",
+    "\\S",
+    "[\\dA-F]",
+    "[^\\w]",
 )
 AB_ATOMS = ("a", "b", "[ab]", "()")
 QUANTIFIERS = ("*", "+", "?", "{0}", "{1}", "{2}", "{0,2}", "{1,3}", "{2,}")
@@ -57,10 +65,19 @@ def generate_ab_pattern(rng: random.Random, depth: int = 2) -> str:
     return generate_pattern(rng, atoms=AB_ATOMS, depth=depth)
 
 
+def generate_anchored_pattern(rng: random.Random, depth: int = 2) -> str:
+    """Put optional outer anchors around a valid generated pattern.
+
+    Anchors are only valid at the outer boundaries in Witness's fragment, so
+    they must be added after generation rather than inside recursive atoms.
+    """
+    body = generate_pattern(rng, depth=depth)
+    return rng.choice(("", "^", "\\A")) + body + rng.choice(("", "$", "\\Z"))
+
+
 def random_input(rng: random.Random, max_length: int = 8) -> bytes:
     length = rng.randrange(0, max_length + 1)
     if rng.random() < 0.6:
-        palette = b"ab\n\x00"
+        palette = b"ab\n\x00 09AZ_-\t"
         return bytes(rng.choice(palette) for _ in range(length))
     return bytes(rng.randrange(256) for _ in range(length))
-

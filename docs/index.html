@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Witness — redirecting to the playground</title>
+  <meta name="description" content="Witness — a migration safety report for regex validators. Opening the browser playground.">
+  <meta http-equiv="refresh" content="0; url=./playground/">
+  <link rel="canonical" href="https://nomad1331.github.io/Witness/playground/">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+           background: #08111f; color: #e8eef9;
+           font: 17px/1.6 "Segoe UI", system-ui, sans-serif; }
+    main { max-width: 34rem; padding: 2rem; text-align: center; }
+    .mark { color: #f5b942; letter-spacing: .18em; font-size: .8rem; font-weight: 700; }
+    h1 { margin: .7rem 0 .5rem; font-size: clamp(2rem, 7vw, 3.6rem); line-height: 1.05; }
+    p { color: #9db0cc; }
+    a { color: #f5b942; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+    .card { border: 1px solid #2b3e5b; border-radius: 1rem; padding: 2.2rem; background: #0e1729; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="mark">WITNESS</div>
+    <h1>Opening the playground…</h1>
+    <p>A migration safety report for regex validators. If you are not redirected automatically, <a href="./playground/">open the playground</a>.</p>
+  </main>
+  <script>window.location.replace("./playground/" + window.location.hash);</script>
+</body>
+</html>

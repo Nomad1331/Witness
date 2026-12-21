@@ -559,6 +559,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"Scoped directions ({_scope_label(scope_kind, scope_pattern)})",
                     scoped_directions,
                 )
+    # Verdict-to-exit mapping is a public CLI contract; internal invariant
+    # failures use a separate code so scripts never mistake a bug for a verdict.
     return 0 if result.status == "EQUIVALENT" else 1
 
 

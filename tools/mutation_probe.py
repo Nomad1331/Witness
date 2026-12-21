@@ -194,6 +194,60 @@ MUTATIONS = (
         "    for sample in semantic_samples[:2]:",
         "    for sample in []:",
     ),
+    Mutation(
+        "digit_shorthand_excludes_nine",
+        "witness/parser.py",
+        "_DIGIT_MASK = sum(1 << byte for byte in range(0x30, 0x3A))",
+        "_DIGIT_MASK = sum(1 << byte for byte in range(0x30, 0x39))",
+    ),
+    Mutation(
+        "word_shorthand_misses_underscore",
+        "witness/parser.py",
+        "    | (1 << 0x5F)\n)",
+        "    | 0\n)",
+    ),
+    Mutation(
+        "space_shorthand_drops_vertical_tab",
+        "witness/parser.py",
+        "_SPACE_MASK = sum(1 << byte for byte in (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20))",
+        "_SPACE_MASK = sum(1 << byte for byte in (0x09, 0x0A, 0x0C, 0x0D, 0x20))",
+    ),
+    Mutation(
+        "negated_digit_shorthand_not_complemented",
+        "witness/parser.py",
+        '    "D": ALL_BYTES ^ _DIGIT_MASK,',
+        '    "D": _DIGIT_MASK,',
+    ),
+    Mutation(
+        "class_shorthand_not_added_to_union",
+        "witness/parser.py",
+        "                mask |= _SHORTHAND_MASKS[self.text[self.pos + 1]]\n                self.pos += 2\n                continue",
+        "                mask |= 0\n                self.pos += 2\n                continue",
+    ),
+    Mutation(
+        "start_A_anchor_is_not_zero_width",
+        "witness/parser.py",
+        '            if depth == 0 and self.pos == 0 and self.text.startswith("\\\\A", self.pos):\n                self.pos += 2\n                self._reject_quantified_anchor()\n                return Empty()',
+        '            if depth == 0 and self.pos == 0 and self.text.startswith("\\\\A", self.pos):\n                self.pos += 2\n                self._reject_quantified_anchor()\n                return CharSet(1)',
+    ),
+    Mutation(
+        "midpattern_caret_silently_accepted",
+        "witness/parser.py",
+        "            at_start = depth == 0 and self.pos == 0",
+        "            at_start = depth == 0",
+    ),
+    Mutation(
+        "quantified_anchor_accepted",
+        "witness/parser.py",
+        '        if self._peek() in ("*", "+", "?", "{"):\n            raise PatternError(\n                "a zero-width anchor cannot be quantified",',
+        '        if False:\n            raise PatternError(\n                "a zero-width anchor cannot be quantified",',
+    ),
+    Mutation(
+        "conformance_ignores_raised_limits",
+        "witness/contracts.py",
+        "        old_declared = compile_pattern(contract.old, limits)",
+        "        old_declared = compile_pattern(contract.old)",
+    ),
 )
 
 

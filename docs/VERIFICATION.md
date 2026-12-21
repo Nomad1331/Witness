@@ -40,6 +40,15 @@ merged to `main`) independently ran
 - A raised-limit regression lives inside the existing conformance test; total suite count remains 141. Full suite on the fixed working tree: **Ran 141 tests in 110.776s / OK**.
 - CI run `50831394053` on code commit `3d44977` passed all six matrix jobs, including action smoke.
 
+
+### v1.6.2 final polish (current)
+
+- `tests/generators.py` now includes ASCII byte-class shorthands and `generate_anchored_pattern()` adds legal outer anchors; the fixed-seed differential oracle in `tests/test_oracles.py` adds 40 anchored patterns and exercises the new atoms against Python bytes `re.fullmatch(..., re.DOTALL)`. Test count remains **141** (assertions extended inside existing cases).
+- `tools/mutation_probe.py` now defines **36** mutants: nine new probes cover digit/word/space masks, negated/class shorthands, zero-width anchors, mid-pattern anchor rejection and the raised-limit conformance path. Final v1.6.2 mutation result is recorded in section 2.
+- The raised-limit regression now pins the exact `a{5000}` / `accept_5000` outcome: decision `PASS`, 512 conformance probes, zero divergences. The documented `[\d-]` class boundary is asserted as an `INVALID` pattern.
+- Core modules gained concise invariant comments (product-BFS ordering, independent replay, deterministic budgets, policy precedence, linear-NFA conformance) with no behavior change: 97 comment lines / 2,513 non-blank witness lines, about 3.9% comment density.
+- Added `docs/index.html` as a clean redirect + fallback to `./playground/`; full suite on v1.6.2: **Ran 141 tests in 21.540s / OK**; `build_playground.py --check`, `check_claims.py --self-test` and `check_claims.py` are run before release.
+
 The suite contains:
 
 | Module | Focus |
@@ -62,35 +71,44 @@ machine-dependent; the completed test count at this record is 141.
 
 ```text
 python tools/mutation_probe.py
-CONTROL baseline: PASS (22.35s, 141 tests)
-01 dot_only_matches_NUL: KILLED (104.96s; FAILED (failures=491))
-02 required_repeat_copies_dropped: KILLED (19.37s; FAILED (failures=279, errors=1))
-03 optional_repeat_copies_dropped: KILLED (104.15s; FAILED (failures=138, errors=1))
-04 witness_path_not_reversed: KILLED (23.17s; FAILED (failures=4, errors=35))
-05 empty_string_difference_never_checked: KILLED (116.22s; FAILED (failures=52, errors=1))
-06 class_range_excludes_upper_endpoint: KILLED (21.79s; FAILED (failures=21))
-07 diff_acceptance_check_removed: KILLED (107.34s; FAILED (failures=164))
-08 newline_escape_decodes_to_vertical_tab: KILLED (21.59s; FAILED (failures=115))
-09 start_epsilon_closure_omitted: KILLED (84.57s; FAILED (failures=1602, errors=2))
-10 negated_class_ignores_negation: KILLED (33.02s; FAILED (failures=360))
-11 reversed_class_range_accepted: KILLED (92.80s; FAILED (failures=2, errors=1))
-12 cli_different_returns_zero: KILLED (27.27s; FAILED (failures=17))
-13 highest_byte_dfa_transition_dropped: KILLED (108.67s; FAILED (failures=3))
-14 witness_replay_work_uncharged: KILLED (21.42s; FAILED (failures=1))
-15 scope_acceptance_ignored: KILLED (108.13s; FAILED (failures=3, errors=4))
-16 new_only_direction_ignored: KILLED (32.30s; FAILED (failures=21, errors=1))
-17 scoped_witness_synthesized_despite_undecided_direction: KILLED (107.14s; FAILED (failures=1))
-18 contract_narrowing_policy_ignored: KILLED (21.36s; FAILED (failures=6))
-19 contract_undecided_treated_as_pass: KILLED (111.37s; FAILED (failures=2))
-20 contract_generated_tests_without_dotall: KILLED (21.69s; FAILED (failures=1))
-21 directional_replay_shares_work_budget: KILLED (107.12s; FAILED (failures=3))
-22 contract_adversarial_json_decode_untyped: KILLED (22.21s; FAILED (failures=2))
-23 validator_execution_mismatch_ignored: KILLED (109.22s; FAILED (failures=4))
-24 validator_nonbool_return_accepted: KILLED (22.21s; FAILED (failures=1))
-25 validator_conformance_divergence_ignored: KILLED (111.13s; FAILED (failures=4))
-26 semantic_ast_probes_disabled: KILLED (22.15s; FAILED (failures=2))
-27 single_char_substitution_probes_disabled: KILLED (111.72s; FAILED (failures=1))
-SUMMARY: 27/27 mutants killed; ALL GOOD; 1817.2s
+CONTROL baseline: PASS (23.33s, 141 tests)
+01 dot_only_matches_NUL: KILLED (74.04s; FAILED (failures=463))
+02 required_repeat_copies_dropped: KILLED (18.61s; FAILED (failures=279, errors=1))
+03 optional_repeat_copies_dropped: KILLED (104.54s; FAILED (failures=130, errors=1))
+04 witness_path_not_reversed: KILLED (21.59s; FAILED (failures=4, errors=31))
+05 empty_string_difference_never_checked: KILLED (121.74s; FAILED (failures=52, errors=1))
+06 class_range_excludes_upper_endpoint: KILLED (21.97s; FAILED (failures=22))
+07 diff_acceptance_check_removed: KILLED (117.35s; FAILED (failures=162))
+08 newline_escape_decodes_to_vertical_tab: KILLED (22.11s; FAILED (failures=101))
+09 start_epsilon_closure_omitted: KILLED (94.42s; FAILED (failures=1685, errors=2))
+10 negated_class_ignores_negation: KILLED (22.09s; FAILED (failures=422))
+11 reversed_class_range_accepted: KILLED (122.82s; FAILED (failures=2, errors=1))
+12 cli_different_returns_zero: KILLED (21.84s; FAILED (failures=17))
+13 highest_byte_dfa_transition_dropped: KILLED (116.89s; FAILED (failures=3))
+14 witness_replay_work_uncharged: KILLED (22.33s; FAILED (failures=1))
+15 scope_acceptance_ignored: KILLED (112.94s; FAILED (failures=3, errors=4))
+16 new_only_direction_ignored: KILLED (21.50s; FAILED (failures=21, errors=1))
+17 scoped_witness_synthesized_despite_undecided_direction: KILLED (118.34s; FAILED (failures=1))
+18 contract_narrowing_policy_ignored: KILLED (22.69s; FAILED (failures=6))
+19 contract_undecided_treated_as_pass: KILLED (101.51s; FAILED (failures=2))
+20 contract_generated_tests_without_dotall: KILLED (22.20s; FAILED (failures=1))
+21 directional_replay_shares_work_budget: KILLED (117.43s; FAILED (failures=3))
+22 contract_adversarial_json_decode_untyped: KILLED (20.03s; FAILED (failures=2))
+23 validator_execution_mismatch_ignored: KILLED (16.64s; FAILED (failures=4))
+24 validator_nonbool_return_accepted: KILLED (21.61s; FAILED (failures=1))
+25 validator_conformance_divergence_ignored: KILLED (16.00s; FAILED (failures=4))
+26 semantic_ast_probes_disabled: KILLED (19.45s; FAILED (failures=2))
+27 single_char_substitution_probes_disabled: KILLED (16.95s; FAILED (failures=1))
+28 digit_shorthand_excludes_nine: KILLED (18.49s; FAILED (failures=17))
+29 word_shorthand_misses_underscore: KILLED (15.95s; FAILED (failures=9))
+30 space_shorthand_drops_vertical_tab: KILLED (18.22s; FAILED (failures=4))
+31 negated_digit_shorthand_not_complemented: KILLED (21.45s; FAILED (failures=28))
+32 class_shorthand_not_added_to_union: KILLED (22.72s; FAILED (failures=70))
+33 start_A_anchor_is_not_zero_width: KILLED (16.23s; FAILED (failures=66))
+34 midpattern_caret_silently_accepted: KILLED (18.32s; FAILED (failures=3))
+35 quantified_anchor_accepted: KILLED (16.19s; FAILED (failures=3))
+36 conformance_ignores_raised_limits: KILLED (18.23s; FAILED (errors=1))
+SUMMARY: 36/36 mutants killed; ALL GOOD; 1719.7s
 ```
 
 Each mutant is applied to a fresh temporary copy; the real working tree is

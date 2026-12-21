@@ -290,6 +290,8 @@ class Parser:
                 code="INVALID",
             )
 
+        # Shorthands are byte sets, not literals; normal escapes collapse to a
+        # one-bit mask so both paths share the same CharSet representation.
     def _parse_escape_mask(self) -> int:
         if self.pos + 1 < self.length and self.text[self.pos + 1] in _SHORTHAND_MASKS:
             mask = _SHORTHAND_MASKS[self.text[self.pos + 1]]
@@ -334,6 +336,8 @@ class Parser:
             code="UNSUPPORTED",
         )
 
+        # A class is a union of byte sets; shorthand members contribute whole
+        # masks, while raw/escaped single bytes may still form an inclusive range.
     def _parse_class(self) -> Node:
         opening = self.pos
         self.pos += 1
@@ -363,6 +367,8 @@ class Parser:
                 and self.pos + 1 < self.length
                 and self.text[self.pos + 1] in _SHORTHAND_MASKS
             ):
+                # Shorthand inside brackets is a set member, never a range
+                # endpoint. Consume it directly so the range logic only sees bytes.
                 mask |= _SHORTHAND_MASKS[self.text[self.pos + 1]]
                 self.pos += 2
                 continue

@@ -135,6 +135,9 @@ class ParserShapeTests(unittest.TestCase):
             self.assertEqual(parse("[" + shorthand + "_]"), CharSet(mask | (1 << ord("_"))))
             self.assertEqual(parse("[^" + shorthand + "]"), parse(shorthand.upper()))
         self.assertEqual(parse(r"[\W\w]"), CharSet(ALL_BYTES))
+        # Documented boundary: a shorthand contributes a set, not a range
+        # endpoint; a raw trailing hyphen still must be escaped.
+        _raises_invalid(self, r"[\d-]")
         for pattern in (r"\b", r"\B", r"\1", r"\u0041", r"\q", "\\ "):
             with self.subTest(pattern=pattern):
                 _raises_unsupported(self, pattern)

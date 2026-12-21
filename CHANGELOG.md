@@ -9,6 +9,27 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.6.2] — 2026-12-21
+
+### Added
+
+- Differential generators now emit byte-class shorthands and top-level
+  anchors, with fixed-seed oracle checks against Python bytes `re.fullmatch`.
+- Nine new mutation probes cover digit/word/space masks, negated and class
+  shorthands, zero-width anchors, mid-pattern anchor rejection and the
+  raised-limit conformance path. The final recorded probe is **36/36 killed**.
+- A root `docs/index.html` redirects the GitHub Pages landing URL to the live
+  playground with a clear fallback link.
+- Concise invariant comments explain product-BFS ordering, independent replay,
+  deterministic work budgets, conformance limits and policy semantics.
+
+### Changed
+
+- The raised-limit conformance regression now pins the exact outcome:
+  `PASS`, 512 probes, zero divergences for the `a{5000}` validator fixture.
+- README/CLAIMS/VERIFICATION counts and mutation evidence are synchronized to
+  the new totals; no runtime behaviour changed in this polish release.
+
 ## [1.6.1] — 2026-12-21
 
 ### Fixed
@@ -224,6 +245,7 @@ mutation results, CI and clean-clone checks), see
 - Membership replay validation, Python-`re` differential oracles,
   randomized/fuzz tests, CLI subprocess contract and guided demo.
 
+[1.6.2]: https://github.com/Nomad1331/witness/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Nomad1331/witness/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Nomad1331/witness/releases/tag/v1.6.0
 [1.5.4]: https://github.com/Nomad1331/witness/releases/tag/v1.5.4

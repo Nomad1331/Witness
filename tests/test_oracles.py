@@ -6,7 +6,7 @@ import unittest
 
 from witness.automata import compare_patterns, compile_pattern, matches
 from witness.errors import ResourceLimit
-from tests.generators import generate_ab_pattern, generate_pattern, random_input
+from tests.generators import generate_ab_pattern, generate_anchored_pattern, generate_pattern, random_input
 from tests.support import first_python_difference, python_fullmatch, shortlex
 
 
@@ -14,6 +14,7 @@ class RandomizedOracleTests(unittest.TestCase):
     def test_random_patterns_nfa_matches_python_bytes_re(self):
         rng = random.Random(20261219)
         patterns = [generate_pattern(rng, depth=2) for _ in range(80)]
+        patterns.extend(generate_anchored_pattern(rng, depth=2) for _ in range(40))
         for pattern in patterns:
             with self.subTest(pattern=pattern):
                 re.compile(pattern.encode("ascii"))
