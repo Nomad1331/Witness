@@ -270,6 +270,7 @@ for this release and no new kill total is claimed.
 - Membership replay validation, Python-`re` differential oracles,
   randomized/fuzz tests, CLI subprocess contract and guided demo.
 
+[1.6.4]: https://github.com/Nomad1331/witness/releases/tag/v1.6.4
 [1.6.3]: https://github.com/Nomad1331/witness/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Nomad1331/witness/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Nomad1331/witness/releases/tag/v1.6.1
