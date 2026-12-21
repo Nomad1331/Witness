@@ -234,7 +234,7 @@ The composite action runs the same contract gate in a pull request. Add a contra
 to the repository you want to protect, then:
 
 ```yaml
-- uses: Nomad1331/witness@v1.6.0
+- uses: Nomad1331/witness@v1.6.1
   with:
     contract: contracts/username-migration.json
     emit-test: tests/test_username_migration.py
@@ -343,7 +343,7 @@ The fragment is deliberately closed. Normative contract: [`docs/SPEC.md`](docs/S
 - **Alphabet:** all 256 bytes, 0x00–0xFF. Patterns are ASCII text; arbitrary bytes use `\xHH`.
 - **Matching:** full-match only. A single outer `^`/`\A` at the start or `$`/`\Z` at the end is accepted as a zero-width anchor; any other anchor position is rejected. `\^`/`\$` match literal bytes.
 - **Atoms:** printable literals, `.` (matches every byte including newline), character classes with ranges/negation/escapes, groups `(...)` and `(?:...)`.
-- **Byte-class shorthands:** `\d`/`\D` = `[0-9]` and its complement, `\w`/`\W` = `[A-Za-z0-9_]` and its complement, `\s`/`\S` = `[ \t\n\r\f\v]` and its complement. They follow Python bytes-regex ASCII semantics and work outside or inside classes.
+- **Byte-class shorthands:** `\d`/`\D` = `[0-9]` and its complement, `\w`/`\W` = `[A-Za-z0-9_]` and its complement, `\s`/`\S` = `[ \t\n\r\f\v]` and its complement. They follow Python bytes-regex ASCII semantics and work outside or inside classes (inside a class they contribute a byte set, not a range endpoint; a raw trailing `-` still needs escaping).
 - **Operators:** concatenation, `|`, `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`.
 - **Escapes:** `\n \r \t \f \v`, `\xHH`, and `\` before ASCII punctuation.
 - **Rejected, never silently reinterpreted:** non-outer anchors, word boundaries `\b`/`\B`, backreferences, lookaround, named/atomic groups, inline flags, Unicode properties, octal escapes, lazy/possessive quantifiers, raw non-ASCII pattern characters.

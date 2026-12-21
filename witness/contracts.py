@@ -320,7 +320,9 @@ def _node_samples(node, limit: int = 24) -> list[bytes]:
     return []
 
 
-def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[bytes]:
+def _conformance_probes(
+    contract: MigrationContract, limit: int = 512, *, limits: Limits = DEFAULT_LIMITS
+) -> list[bytes]:
     """Deterministic boundary-biased probes; bounded evidence, never a proof."""
 
     alphabet = {
@@ -349,7 +351,7 @@ def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[b
     ordered = sorted(alphabet)
     probes: list[bytes] = []
     seen: set[bytes] = set()
-    domain_re = compile_pattern(contract.domain) if contract.domain is not None else None
+    domain_re = compile_pattern(contract.domain, limits) if contract.domain is not None else None
 
     def add(probe: bytes) -> None:
         if len(probes) >= limit or probe in seen:
@@ -486,10 +488,10 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
         # Use Witness's own byte-NFA membership for every probe. Python's re
         # engine can backtrack exponentially on patterns such as (a+)+b; the
         # NFA simulator is linear in probe length and never executes user code.
-        old_declared = compile_pattern(contract.old)
-        new_declared = compile_pattern(contract.new)
-        domain_declared = compile_pattern(contract.domain) if contract.domain is not None else None
-        for probe in _conformance_probes(contract):
+        old_declared = compile_pattern(contract.old, limits)
+        new_declared = compile_pattern(contract.new, limits)
+        domain_declared = compile_pattern(contract.domain, limits) if contract.domain is not None else None
+        for probe in _conformance_probes(contract, limits=limits):
             if domain_declared is not None and not matches(domain_declared, probe):
                 continue
             conformance_probes += 1

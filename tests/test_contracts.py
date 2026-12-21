@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import subprocess
@@ -15,7 +16,7 @@ from witness.contracts import (
     load_contract,
     parse_contract,
 )
-from witness.limits import Limits
+from witness.limits import DEFAULT_LIMITS, Limits
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -302,6 +303,21 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertEqual(decision.decision, "MISMATCH")
         self.assertGreater(decision.conformance_probes, 0)
         self.assertTrue(decision.conformance_divergences)
+
+        # Raised per-pattern limits must also reach conformance matching; this
+        # contract needs more than the default 4096 NFA states.
+        document = contract_document(allow_narrowing=True)
+        document["old"]["pattern"] = "a{5000}"
+        document["new"]["pattern"] = "a{5000}"
+        document["old"]["validator"] = "examples.username_validator:old_validate"
+        document["new"]["validator"] = "examples.username_validator:new_validate"
+        del document["domain"]
+        raised = evaluate_contract(
+            parse_contract(document),
+            replace(DEFAULT_LIMITS, max_nfa_states=12000),
+        )
+        self.assertIn(raised.decision, {"PASS", "UNDECIDED", "MISMATCH"})
+        self.assertGreater(raised.conformance_probes, 0)
 
     def test_noisy_badstr_and_attr_trap_validators_are_contained(self):
         document = contract_document(allow_narrowing=True)

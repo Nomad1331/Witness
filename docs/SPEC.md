@@ -59,8 +59,10 @@ concatenation := repetition*
 repetition  := atom quantifier?
 quantifier  := "*" | "+" | "?" | "{" number "}" | "{" number ",}"
              | "{" number "," number "}"
-atom        := literal | escape | "." | class | group
+atom        := literal | shorthand | escape | "." | class | group
 group       := "(" alternation ")" | "(?:" alternation ")"
+shorthand   := "\\d" | "\\D" | "\\w" | "\\W" | "\\s" | "\\S"
+outer_anchor := "^" | "\\A" | "$" | "\\Z"
 ```
 
 - An empty concatenation is the empty-string language. Empty alternatives and
@@ -72,6 +74,11 @@ group       := "(" alternation ")" | "(?:" alternation ")"
 - Plain `^` and `$` are anchors only at the outer pattern's start/end. Escaped
   `\^` and `\$` match their literal bytes; a raw anchor elsewhere is rejected
   as `UNSUPPORTED`. An anchor cannot be quantified.
+- `outer_anchor` is accepted only as the first token of the complete pattern
+  (`^` or `\A`) or the last token (`$` or `\Z`); it is not an ordinary atom
+  inside groups or a branch that does not span the whole pattern. Each anchor
+  contributes the empty string (zero width); full-match still consumes the
+  entire input.
 - Unescaped `{`, `}`, `]`, `*`, `+`, `?`, `(`, `)`, `|` are syntax. To match
   one literally, escape it. `-` outside a class is an ordinary literal.
 

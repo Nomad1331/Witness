@@ -9,6 +9,18 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.6.1] — 2026-12-21
+
+### Fixed
+
+- Contract conformance now passes the caller's per-pattern `Limits` to every NFA
+  compile (declared old/new/domain and probe-domain filtering). A contract whose
+  patterns need a raised `--max-nfa-states` no longer fails conformance with the
+  default 4096-state budget after the main analysis accepted the override.
+- Added a regression in the existing contract test for a raised-limit
+  contract; the release notes and grammar now describe anchors, shorthands and
+  the bounded class syntax exactly.
+
 ## [1.6.0] — 2026-12-21
 
 ### Added
@@ -17,8 +29,7 @@ mutation results, CI and clean-clone checks), see
   and their complements are accepted outside and inside character classes,
   with Python bytes-regex semantics. A single outer `^`/`\A` start anchor or
   `$`/`\Z` end anchor is accepted as zero-width; anchors elsewhere and word
-  boundaries remain typed `UNSUPPORTED` errors. Parser, membership and
-  differential oracles cover the expanded fragment.
+  boundaries remain typed `UNSUPPORTED` errors. Parser and membership tests compare the expanded fragment with Python bytes re.
 - **Reusable GitHub Action** (`action.yml`) plus an example pull-request
   workflow: a consumer can gate a validator migration with a checked-in
   Witness contract.
@@ -213,6 +224,7 @@ mutation results, CI and clean-clone checks), see
 - Membership replay validation, Python-`re` differential oracles,
   randomized/fuzz tests, CLI subprocess contract and guided demo.
 
+[1.6.1]: https://github.com/Nomad1331/witness/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Nomad1331/witness/releases/tag/v1.6.0
 [1.5.4]: https://github.com/Nomad1331/witness/releases/tag/v1.5.4
 [1.5.3]: https://github.com/Nomad1331/witness/releases/tag/v1.5.3
