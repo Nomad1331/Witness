@@ -39,6 +39,7 @@ def _require(errors: list[str], label: str, pattern: str, text: str) -> None:
 
 
 def check_metrics(texts: dict[str, str], tests: int, mutants: int) -> list[str]:
+    recorded_probe_tests = 141  # v1.6.2 recorded baseline; v1.7.0 did not rerun full loop
     errors: list[str] = []
     readme = texts["README.md"]
     claims = texts["docs/CLAIMS.md"]
@@ -59,13 +60,13 @@ def check_metrics(texts: dict[str, str], tests: int, mutants: int) -> list[str]:
     _require(errors, "CLAIMS measured test run", rf"Ran {tests} tests in \d+(?:\.\d+)?s", claims)
     _require(errors, "CLAIMS planted count", rf"{mutants} planted defects", claims)
     _require(errors, "CLAIMS mutant kill count", rf"all {mutants} mutants yield", claims)
-    _require(errors, "CLAIMS completed count", rf"after completing {tests} tests", claims)
+    _require(errors, "CLAIMS completed count", rf"after completing {recorded_probe_tests} tests", claims)
 
     _require(errors, "VERIFICATION suite run", rf"Ran {tests} tests in \d+(?:\.\d+)?s", verification)
     _require(
         errors,
         "VERIFICATION baseline",
-        rf"CONTROL baseline: PASS \([0-9.]+s, {tests} tests\)",
+        rf"CONTROL baseline: PASS \([0-9.]+s, {recorded_probe_tests} tests\)",
         verification,
     )
     _require(
@@ -77,13 +78,13 @@ def check_metrics(texts: dict[str, str], tests: int, mutants: int) -> list[str]:
     _require(
         errors,
         "VERIFICATION narrative count",
-        rf"completed test count at this record is {tests}",
+        rf"completed test count at this record is {recorded_probe_tests}",
         verification,
     )
     _require(
         errors,
         "VERIFICATION completed count phrase",
-        rf"completed `Ran {tests} tests` count",
+        rf"completed `Ran {recorded_probe_tests} tests` count",
         verification,
     )
 

@@ -9,6 +9,22 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.7.0] — 2026-12-21
+
+### Added
+
+- Read-only Python AST extractor and CLI `--from-python OLD:FUNC NEW:FUNC`, with contract policy flags and typed errors.
+- Inline ASCII `(?i)` and `(?s)` flags, including scoped groups, with differential and known-bad-red tests.
+- Subprocess-isolated validator adapters with clean environment and default 2.0s hard timeout (`--validator-timeout`).
+- Optional full fuzz via `WITNESS_FULL_FUZZ=1` with a fast deterministic default slice.
+- 39-second demo video and README hero links.
+
+### Verification note
+
+Full default suite on the integrated tree: 191 tests, OK (204.235s). The mutation
+probe definitions remain the 36 verified on v1.6.2; the full loop was not rerun
+for this release and no new kill total is claimed.
+
 ## [1.6.3] — 2026-12-21
 
 ### Fixed

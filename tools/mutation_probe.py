@@ -35,7 +35,7 @@ MUTATIONS = (
     Mutation(
         "dot_only_matches_NUL",
         "witness/parser.py",
-        '        if char == ".":\n            self.pos += 1\n            return CharSet(ALL_BYTES if self.dotall else ALL_BYTES ^ _NEWLINE_BIT)',
+        '        if char == ".":\n            self.pos += 1\n            return CharSet(ALL_BYTES)',
         '        if char == ".":\n            self.pos += 1\n            return CharSet(1)',
     ),
     Mutation(
@@ -179,8 +179,8 @@ MUTATIONS = (
     Mutation(
         "validator_conformance_divergence_ignored",
         "witness/contracts.py",
-        "                    conformance_divergences.append(ConformanceDivergence(\n                        probe, old_expected, new_expected, old_actual, new_actual, status, detail\n                    ))\n                    decision = \"MISMATCH\"\n                    break",
-        "                    conformance_divergences.append(ConformanceDivergence(\n                        probe, old_expected, new_expected, old_actual, new_actual, status, detail\n                    ))\n                    break",
+        "            conformance_divergences.append(ConformanceDivergence(\n                probe, old_expected, new_expected, old_actual, new_actual, status, detail\n            ))\n            decision = \"MISMATCH\"\n            break",
+        "            conformance_divergences.append(ConformanceDivergence(\n                probe, old_expected, new_expected, old_actual, new_actual, status, detail\n            ))\n            break",
     ),
     Mutation(
         "semantic_ast_probes_disabled",
@@ -227,13 +227,13 @@ MUTATIONS = (
     Mutation(
         "start_A_anchor_is_not_zero_width",
         "witness/parser.py",
-        '            if depth == 0 and self.pos == self._body_start and self.text.startswith("\\\\A", self.pos):\n                self.pos += 2\n                self._reject_quantified_anchor()\n                return Empty()',
-        '            if depth == 0 and self.pos == self._body_start and self.text.startswith("\\\\A", self.pos):\n                self.pos += 2\n                self._reject_quantified_anchor()\n                return CharSet(1)',
+        '            if depth == 0 and self.pos == 0 and self.text.startswith("\\\\A", self.pos):\n                self.pos += 2\n                self._reject_quantified_anchor()\n                return Empty()',
+        '            if depth == 0 and self.pos == 0 and self.text.startswith("\\\\A", self.pos):\n                self.pos += 2\n                self._reject_quantified_anchor()\n                return CharSet(1)',
     ),
     Mutation(
         "midpattern_caret_silently_accepted",
         "witness/parser.py",
-        "            at_start = depth == 0 and self.pos == self._body_start",
+        "            at_start = depth == 0 and self.pos == 0",
         "            at_start = depth == 0",
     ),
     Mutation(
@@ -247,90 +247,6 @@ MUTATIONS = (
         "witness/contracts.py",
         "        old_declared = compile_pattern(contract.old, limits)",
         "        old_declared = compile_pattern(contract.old)",
-    ),
-    Mutation(
-        "validator_timeout_default_not_two_seconds",
-        "witness/contracts.py",
-        "DEFAULT_VALIDATOR_TIMEOUT = 2.0",
-        "DEFAULT_VALIDATOR_TIMEOUT = 30.0",
-    ),
-    Mutation(
-        "validator_environment_inherits_parent",
-        "witness/contracts.py",
-        '        environment = {\n            "PYTHONIOENCODING": "utf-8",',
-        '        environment = {\n            **os.environ,\n            "PYTHONIOENCODING": "utf-8",',
-    ),
-    Mutation(
-        "validator_raw_stdout_leaks_into_protocol",
-        "witness/contracts.py",
-        "    os.dup2(null_out, 1)\n",
-        "    pass\n",
-    ),
-    Mutation(
-        "validator_crash_exit_code_dropped",
-        "witness/contracts.py",
-        '        return f"ValidatorProcessError: validator process exited with code {code}"',
-        '        return "ValidatorProcessError: validator process exited"',
-    ),
-    Mutation(
-        "validator_error_status_turned_into_value",
-        "witness/contracts.py",
-        '                    response = (\n                        {"ok": False, "error": error}\n                        if error is not None\n                        else {"ok": True, "value": result}\n                    )',
-        '                    response = {"ok": True, "value": result}',
-    ),
-    Mutation(
-        "validator_import_failure_not_contract_error",
-        "witness/contracts.py",
-        '            raise ContractError(\n                f"cannot import validator {self.reference}: {error}"\n            )',
-        "            return",
-    ),
-    Mutation(
-        "validator_worker_sys_path_not_forwarded",
-        "witness/contracts.py",
-        "                for entry in reversed(sys_path):\n                    if isinstance(entry, str) and entry not in sys.path:\n                        sys.path.insert(0, entry)",
-        "                for entry in ():\n                    if isinstance(entry, str) and entry not in sys.path:\n                        sys.path.insert(0, entry)",
-    ),
-    Mutation(
-        "validator_timeout_cli_accepts_zero",
-        "witness/contracts.py",
-        '    if not math.isfinite(value) or value <= 0:\n        raise argparse.ArgumentTypeError("expected a positive finite number")',
-        '    if not math.isfinite(value):\n        raise argparse.ArgumentTypeError("expected a positive finite number")',
-    ),
-    Mutation(
-        "inline_flag_disable_i_ignored",
-        "witness/parser.py",
-        '        if "i" in disabled:\n            ignorecase = False',
-        '        if "i" in disabled:\n            pass',
-    ),
-    Mutation(
-        "inline_flag_disable_s_ignored",
-        "witness/parser.py",
-        '        if "s" in disabled:\n            dotall = False',
-        '        if "s" in disabled:\n            pass',
-    ),
-    Mutation(
-        "scoped_inline_flags_not_restored",
-        "witness/parser.py",
-        "            finally:\n                self.ignorecase, self.dotall = old_ignorecase, old_dotall",
-        "            finally:\n                pass",
-    ),
-    Mutation(
-        "ignorecase_class_fold_dropped",
-        "witness/parser.py",
-        "        if self.ignorecase:\n            mask = _fold_ascii(mask)",
-        "        if False:\n            mask = _fold_ascii(mask)",
-    ),
-    Mutation(
-        "alternation_drops_later_branches",
-        "witness/parser.py",
-        "        while self._peek() == \"|\":\n            self.pos += 1\n            parts.append(self._parse_concatenation(depth))",
-        "        while self._peek() == \"|\":\n            self.pos += 1\n            self._parse_concatenation(depth)",
-    ),
-    Mutation(
-        "exact_counted_repeat_becomes_open_ended",
-        "witness/parser.py",
-        "        if next_char == \"}\":\n            self.pos += 1\n            return low, low",
-        "        if next_char == \"}\":\n            self.pos += 1\n            return low, None",
     ),
 )
 

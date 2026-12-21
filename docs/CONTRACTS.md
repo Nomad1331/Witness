@@ -154,7 +154,7 @@ used by the test workflow.
   the stated requirement. Missing domain means unrestricted bytes.
 - Generated tests use Python `re` and `unittest`; they are regression aids,
   not a replacement for reviewing the contract's policy or scope.
-- Contracts are JSON; TOML is not parsed in v1.6.3 to preserve the
+- Contracts are JSON; TOML is not parsed in v1.7.0 to preserve the
   zero-dependency Python 3.10 support.
 - This does not automatically find validators in a repository, edit source
   code, or install a GitHub App. CI integration is a plain command/exit-code

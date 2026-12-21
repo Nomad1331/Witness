@@ -114,7 +114,7 @@ SUMMARY: 36/36 mutants killed; ALL GOOD; 1719.7s
 Each mutant is applied to a fresh temporary copy; the real working tree is
 not modified. The control baseline must pass with `OK` and a completed test
 count. A mutant is counted as killed only if the suite exits non-zero after
-reporting `FAILED (` and the same completed `Ran 141 tests` count. An import
+reporting `FAILED (` and the same completed `Ran 141 tests` count (recorded v1.6.2 baseline; full mutant rerun not claimed for v1.7.0). An import
 crash or partial run is not counted as a kill.
 
 ## 3. Hard-instance and work-budget probe
@@ -270,3 +270,10 @@ action smoke test on an allowed policy, the migration gate demo and the
 pinned external reproduction. Later docs-only commits do not change runtime
 code or tests; the prior v1.6.0 run was `50822650704` on `b092938`, and
 the v1.5.4 run was `50676261978` on `6987ae4`.
+
+
+### v1.7.0 integration disclosure
+
+- Fresh full-suite run on the integrated priority2-sprint tree: **Ran 191 tests in 204.235s / OK**.
+- The mutation definitions in tools/mutation_probe.py remain the **36 verified v1.6.2 mutants** (baseline 23.33s, 1719.7s total, 36/36 killed). The full mutation loop was NOT rerun for v1.7.0; no 50/50 or new-feature mutant kill claim is made. The 191-test suite and differential/known-bad-red tests cover the new paths.
+- Playground rebuilt from the integrated modules; check passes.

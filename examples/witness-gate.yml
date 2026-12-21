@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Gate the validator migration
-        uses: Nomad1331/witness@v1.6.3
+        uses: Nomad1331/witness@v1.7.0
         with:
           contract: contracts/username-migration.json
           emit-test: tests/test_username_migration.py
