@@ -264,7 +264,7 @@ GitHub Actions workflow `tests.yml` runs the same test command on:
 | ubuntu-latest | 3.10, 3.12, 3.14 |
 | windows-latest | 3.10, 3.12, 3.14 |
 
-Run `50831394053` on final code-bearing commit `3d44977` (v1.6.1): **all 6 jobs
+Run `50852205164` on final code-bearing commit `c7124d6` (v1.6.2): **all 6 jobs
 succeeded**, including the two `check_claims.py` steps, the local composite
 action smoke test on an allowed policy, the migration gate demo and the
 pinned external reproduction. Later docs-only commits do not change runtime
