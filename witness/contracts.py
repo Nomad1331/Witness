@@ -24,6 +24,7 @@ from .automata import (
     DirectionalSearch,
     compile_pattern,
     find_directional_witnesses,
+    matches,
 )
 from .errors import InternalInvariantError, PatternError, ResourceLimit
 from .limits import DEFAULT_LIMITS, Limits
@@ -348,16 +349,12 @@ def _conformance_probes(contract: MigrationContract, limit: int = 512) -> list[b
     ordered = sorted(alphabet)
     probes: list[bytes] = []
     seen: set[bytes] = set()
-    domain_re = (
-        re.compile(contract.domain.encode("ascii"), re.DOTALL)
-        if contract.domain is not None
-        else None
-    )
+    domain_re = compile_pattern(contract.domain) if contract.domain is not None else None
 
     def add(probe: bytes) -> None:
         if len(probes) >= limit or probe in seen:
             return
-        if domain_re is not None and not domain_re.fullmatch(probe):
+        if domain_re is not None and not matches(domain_re, probe):
             return
         if probe not in seen:
             seen.add(probe)
@@ -486,19 +483,18 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
     ):
         old_validator = _load_validator(contract.old_validator)
         new_validator = _load_validator(contract.new_validator)
-        old_declared = re.compile(contract.old.encode("ascii"), re.DOTALL)
-        new_declared = re.compile(contract.new.encode("ascii"), re.DOTALL)
-        domain_declared = (
-            re.compile(contract.domain.encode("ascii"), re.DOTALL)
-            if contract.domain is not None
-            else None
-        )
+        # Use Witness's own byte-NFA membership for every probe. Python's re
+        # engine can backtrack exponentially on patterns such as (a+)+b; the
+        # NFA simulator is linear in probe length and never executes user code.
+        old_declared = compile_pattern(contract.old)
+        new_declared = compile_pattern(contract.new)
+        domain_declared = compile_pattern(contract.domain) if contract.domain is not None else None
         for probe in _conformance_probes(contract):
-            if domain_declared is not None and not domain_declared.fullmatch(probe):
+            if domain_declared is not None and not matches(domain_declared, probe):
                 continue
             conformance_probes += 1
-            old_expected = bool(old_declared.fullmatch(probe))
-            new_expected = bool(new_declared.fullmatch(probe))
+            old_expected = matches(old_declared, probe)
+            new_expected = matches(new_declared, probe)
             if old_expected or new_expected:
                 conformance_positive += 1
             old_actual, old_error = _call_validator(old_validator, probe)

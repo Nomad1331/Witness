@@ -28,7 +28,10 @@ additional meaning.
   (`0x20` through `0x7E`). Arbitrary bytes are written with `\xHH`; the
   common whitespace controls have the escapes listed below.
 - Matching is *full-match*: the entire input byte string must be consumed.
-  Anchors are not part of the fragment; their job is implicit.
+  A single outer `^` or `\A` at the very start and `$` or `\Z` at the very end
+  are accepted as zero-width anchors; they add no language because full-match
+  is implicit. Anchors anywhere else (including inside groups or mid-pattern)
+  and word boundaries `\b`/`\B` are `UNSUPPORTED`.
 - `.` matches every byte from `0x00` through `0xFF`, including newline. This
   is Python bytes `re.fullmatch(pattern, data, re.DOTALL)` semantics.
 - A class with an optional leading `^` matches one byte. Ranges are inclusive
@@ -66,8 +69,9 @@ group       := "(" alternation ")" | "(?:" alternation ")"
   lazy (`*?`) or possessive (`*+`) forms are rejected as `UNSUPPORTED`.
 - `number` is a decimal non-negative integer. Leading zeros are accepted.
   The range must satisfy lower <= upper.
-- Plain `^` and `$` outside a class are `UNSUPPORTED` anchors. Escape them
-  (`\^`, `\$`) to match literal bytes.
+- Plain `^` and `$` are anchors only at the outer pattern's start/end. Escaped
+  `\^` and `\$` match their literal bytes; a raw anchor elsewhere is rejected
+  as `UNSUPPORTED`. An anchor cannot be quantified.
 - Unescaped `{`, `}`, `]`, `*`, `+`, `?`, `(`, `)`, `|` are syntax. To match
   one literally, escape it. `-` outside a class is an ordinary literal.
 
@@ -86,13 +90,25 @@ following escapes are accepted both outside and inside a class:
 | `\xHH` | exactly two hexadecimal digits, any byte 0x00-0xFF |
 | `\` + an ASCII punctuation character | that literal byte |
 
+Byte-class shorthands are accepted both outside and inside a class. Python
+bytes regex defines these over ASCII bytes only:
+
+| Shorthand | Byte set |
+|---|---|
+| `\d` / `\D` | `[0-9]` and its 256-byte complement |
+| `\w` / `\W` | `[A-Za-z0-9_]` and its 256-byte complement |
+| `\s` / `\S` | `[ \t\n\r\f\v]` and its 256-byte complement |
+
+Outside a class a shorthand is a one-byte `CharSet` atom. Inside a class it
+contributes its byte set to the union; it cannot be a range endpoint.
+
 `\.` matches a literal dot. `\x5c` matches a literal backslash. Decoded bytes
 never become syntax: `[\x5d]` contains a literal `]` byte, and `a\x2ab`
 matches the three bytes `a*b` because the escape is one literal atom, not a
 quantifier. Escapes produce literal atoms directly.
 
-Unsupported escapes such as `\d`, `\w`, `\s`, `\b`, `\A`, `\Z`, `\1`, `\u...`
-and octal forms are `UNSUPPORTED`.
+Unsupported escapes such as `\b`, `\B`, `\1`, `\u...` and octal forms are
+`UNSUPPORTED`. `\A`/`\Z` are accepted only as the outer start/end anchors.
 
 ### Character classes
 
@@ -113,9 +129,9 @@ Inside `[...]`:
 ### Unsupported syntax
 
 Lookaround, named or atomic groups, conditional groups, inline flags,
-comments `(?#...)`, backreferences, shorthand classes, POSIX classes,
-Unicode properties, anchors, lazy/possessive quantifiers, octal escapes,
-raw non-ASCII bytes, and raw control characters are rejected as
+comments `(?#...)`, backreferences, POSIX classes, Unicode properties, word
+boundaries `\b`/`\B`, non-outer anchors, lazy/possessive quantifiers, octal
+escapes, raw non-ASCII bytes, and raw control characters are rejected as
 `UNSUPPORTED` or `INVALID` as appropriate. `(?:...)` is supported as a plain
 grouping form.
 
@@ -355,8 +371,9 @@ infer intent.
 
 ## 10. Out of scope
 
-- Perl/Python regex extensions: anchors, backreferences, lookaround,
-  possessive/lazy quantifiers, flags, comments, shorthands, Unicode classes.
+- Perl/Python regex extensions: word boundaries, non-outer anchors,
+  backreferences, lookaround, possessive/lazy quantifiers, flags, comments,
+  Unicode classes.
 - Substring or multiline search semantics; only full-match is defined.
 - Approximate equivalence. `UNDECIDED` is a refusal, not a soft yes.
 - Regular expressions over Unicode code points or user-visible characters.

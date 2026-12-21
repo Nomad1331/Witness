@@ -23,6 +23,13 @@ def _small_inputs():
         b" ",
         b"a b",
         b"A",
+        b"12",
+        b"123",
+        b"a1",
+        b"A_9",
+        b"  a",
+        b"\t\r\n",
+        b"\x0b\x0c",
         b"\x00a\xff",
     }
     inputs.update(shortlex(b"ab\n", 4))
@@ -102,6 +109,18 @@ class MembershipAgainstPythonTests(unittest.TestCase):
         "a\\nb",
         "a\\x00?b",
         "[^\\n]*",
+        "\\d",
+        "\\d+",
+        "\\D",
+        "\\w+",
+        "\\W",
+        "\\s+",
+        "\\S",
+        "[\\dA-F]+",
+        "[^\\d]+",
+        "[\\W_]+",
+        "^\\d+$",
+        "\\A\\w+\\Z",
     )
 
     @classmethod

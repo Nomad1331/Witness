@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 
+from witness.automata import compile_pattern, matches
 from witness.errors import PatternError, ResourceLimit
 from witness.limits import Limits
 from witness.parser import (
@@ -105,15 +106,36 @@ class ParserShapeTests(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 _raises_unsupported(self, pattern)
 
-    def test_raw_anchors_are_unsupported_but_escaped_are_literals(self):
-        for pattern in ("^", "$", "a^", "a$"):
+    def test_outer_anchors_are_zero_width_but_midpattern_ones_are_unsupported(self):
+        for pattern, equivalent in (("^", ""), ("$", ""), ("^a$", "a"), ("a$", "a"), (r"\Aa\Z", "a"), ("^$", "")):
+            with self.subTest(pattern=pattern):
+                for data in (b"", b"a", b"1"):
+                    self.assertEqual(matches(compile_pattern(pattern), data), matches(compile_pattern(equivalent), data))
+        for pattern in ("a^", "(^a)", "(?:a$)", "a^b", r"a\A"):
             with self.subTest(pattern=pattern):
                 _raises_unsupported(self, pattern)
         self.assertEqual(parse(r"\^"), CharSet(1 << ord("^")))
         self.assertEqual(parse(r"\$"), CharSet(1 << ord("$")))
+        # A zero-width anchor cannot be quantified.
+        for pattern in ("^*", "^*a", r"\A*"):
+            with self.subTest(pattern=pattern):
+                _raises_invalid(self, pattern)
+        _raises_unsupported(self, "a$+")
 
-    def test_shorthand_and_misc_escapes_are_unsupported(self):
-        for pattern in (r"\d", r"\w", r"\s", r"\b", r"\A", r"\Z", r"\1", r"\u0041", r"\q", "\\ "):
+    def test_byte_shorthands_expand_to_ascii_sets_and_other_escapes_are_unsupported(self):
+        masks = {
+            r"\d": range(0x30, 0x3A),
+            r"\w": [*range(0x30, 0x3A), *range(0x41, 0x5B), *range(0x61, 0x7B), 0x5F],
+            r"\s": [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20],
+        }
+        for shorthand, members in masks.items():
+            mask = sum(1 << byte for byte in members)
+            self.assertEqual(parse(shorthand), CharSet(mask))
+            self.assertEqual(parse(shorthand.upper()), CharSet(ALL_BYTES ^ mask))
+            self.assertEqual(parse("[" + shorthand + "_]"), CharSet(mask | (1 << ord("_"))))
+            self.assertEqual(parse("[^" + shorthand + "]"), parse(shorthand.upper()))
+        self.assertEqual(parse(r"[\W\w]"), CharSet(ALL_BYTES))
+        for pattern in (r"\b", r"\B", r"\1", r"\u0041", r"\q", "\\ "):
             with self.subTest(pattern=pattern):
                 _raises_unsupported(self, pattern)
 

@@ -32,3 +32,7 @@ jobs:
         run: python tools/migration_gate_demo.py
       - name: Reproduce the pinned external MAC-validator case study
         run: python case_studies/validators_mac/reproduce.py
+      - name: Smoke-test the reusable migration gate action on an allowed policy
+        uses: ./
+        with:
+          contract: examples/username-allowed.json

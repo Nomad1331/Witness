@@ -1,0 +1,32 @@
+name: Witness migration gate
+description: Gate a regex validator migration against an explicit Witness policy contract.
+author: Nomad1331
+branding:
+  icon: shield
+  color: yellow
+
+inputs:
+  contract:
+    description: Path to the Witness migration contract JSON in the checked-out repository.
+    required: true
+  emit-test:
+    description: Optional path where Witness should write a generated policy-conformance unittest module.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate the migration with Witness
+      shell: bash
+      env:
+        WITNESS_CONTRACT: ${{ inputs.contract }}
+        WITNESS_EMIT_TEST: ${{ inputs.emit-test }}
+      run: |
+        set -euo pipefail
+        export PYTHONPATH="${GITHUB_ACTION_PATH}${PYTHONPATH:+:$PYTHONPATH}"
+        if [[ -n "${WITNESS_EMIT_TEST:-}" ]]; then
+          python -m witness.contracts "${WITNESS_CONTRACT}" --emit-test "${WITNESS_EMIT_TEST}"
+        else
+          python -m witness.contracts "${WITNESS_CONTRACT}"
+        fi

@@ -16,6 +16,25 @@ _ATOMS_END = frozenset("|)")
 _SAFE_MAX_GROUP_DEPTH = 128
 _SAFE_MAX_REPEAT_DIGITS = 18
 
+# Python's bytes-regex shorthands are ASCII byte sets.  Keeping the masks here
+# makes them ordinary 256-bit CharSet atoms in the same automaton engine.
+_DIGIT_MASK = sum(1 << byte for byte in range(0x30, 0x3A))
+_WORD_MASK = (
+    _DIGIT_MASK
+    | sum(1 << byte for byte in range(0x41, 0x5B))
+    | sum(1 << byte for byte in range(0x61, 0x7B))
+    | (1 << 0x5F)
+)
+_SPACE_MASK = sum(1 << byte for byte in (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20))
+_SHORTHAND_MASKS = {
+    "d": _DIGIT_MASK,
+    "D": ALL_BYTES ^ _DIGIT_MASK,
+    "w": _WORD_MASK,
+    "W": ALL_BYTES ^ _WORD_MASK,
+    "s": _SPACE_MASK,
+    "S": ALL_BYTES ^ _SPACE_MASK,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class Empty:
@@ -228,10 +247,23 @@ class Parser:
             self.pos += 1
             return CharSet(ALL_BYTES)
         if char == "\\":
-            return CharSet(1 << self._parse_escape())
+            if depth == 0 and self.pos == 0 and self.text.startswith("\\A", self.pos):
+                self.pos += 2
+                self._reject_quantified_anchor()
+                return Empty()
+            if depth == 0 and self.pos + 2 == self.length and self.text.startswith("\\Z", self.pos):
+                self.pos += 2
+                return Empty()
+            return CharSet(self._parse_escape_mask())
         if char in ("^", "$"):
+            at_start = depth == 0 and self.pos == 0
+            at_end = depth == 0 and self.pos == self.length - 1
+            if (char == "^" and at_start) or (char == "$" and at_end):
+                self.pos += 1
+                self._reject_quantified_anchor()
+                return Empty()
             raise PatternError(
-                "anchors are outside the supported fragment; full-match is implicit (escape the byte to match it)",
+                "anchors are only accepted at the outer pattern's start/end; mid-pattern anchors are outside the supported fragment (escape the byte to match it)",
                 column=self.pos + 1,
                 code="UNSUPPORTED",
             )
@@ -249,6 +281,21 @@ class Parser:
             )
         self.pos += 1
         return CharSet(1 << ord(char))
+
+    def _reject_quantified_anchor(self) -> None:
+        if self._peek() in ("*", "+", "?", "{"):
+            raise PatternError(
+                "a zero-width anchor cannot be quantified",
+                column=self.pos + 1,
+                code="INVALID",
+            )
+
+    def _parse_escape_mask(self) -> int:
+        if self.pos + 1 < self.length and self.text[self.pos + 1] in _SHORTHAND_MASKS:
+            mask = _SHORTHAND_MASKS[self.text[self.pos + 1]]
+            self.pos += 2
+            return mask
+        return 1 << self._parse_escape()
 
     def _parse_escape(self) -> int:
         start = self.pos
@@ -311,6 +358,14 @@ class Parser:
             if self._peek() == "]":
                 self.pos += 1
                 break
+            if (
+                self._peek() == "\\"
+                and self.pos + 1 < self.length
+                and self.text[self.pos + 1] in _SHORTHAND_MASKS
+            ):
+                mask |= _SHORTHAND_MASKS[self.text[self.pos + 1]]
+                self.pos += 2
+                continue
             first = self._parse_class_item()
             if (
                 self._peek() == "-"

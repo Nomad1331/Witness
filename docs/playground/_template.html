@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Witness — Regex migration playground</title>
+<meta name="description" content="Compare an old and a new regex validator in your browser. Witness returns an exact verdict, the shortest counterexample, both directions, and scoped witnesses — with no backend.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0a08">
+<meta property="og:title" content="Witness — Regex migration playground">
+<meta property="og:description" content="A migration safety report for regex validators. Runs entirely in your browser via Pyodide.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d0b09'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23e3b65e' stroke-width='2'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Georgia,serif' font-size='34' fill='%23e3b65e'%3EW%3C/text%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0b0a08;
+  --panel: #14110d;
+  --inset: #0d0b09;
+  --line: #2e271d;
+  --line-strong: #4a3b26;
+  --gold: #e3b65e;
+  --gold-bright: #f6d994;
+  --gold-deep: #a97a2f;
+  --text: #f2ebdc;
+  --muted: #b3a791;
+  --faint: #938875;
+  --ok: #a8c78a;
+  --warn: #f0ae6a;
+  --bad: #e7a3b6;
+  --cool: #b7c7de;
+  --sans: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --mono: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --radius: 18px;
+  --eyebrow-size: 10.5px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  min-width: 320px;
+  color: var(--text);
+  background:
+    radial-gradient(1100px 560px at 84% -12%, rgba(212,158,62,.115), transparent 62%),
+    radial-gradient(820px 520px at -8% 26%, rgba(170,126,62,.055), transparent 66%),
+    var(--bg);
+  background-attachment: fixed;
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+[hidden] { display: none !important; }
+::selection { background: var(--gold); color: #171105; }
+a { color: var(--gold); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--gold-bright); }
+button, input, textarea { font: inherit; color: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, h4, p, ul, dl, dd, fieldset { margin: 0; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+code, kbd, pre { font-family: var(--mono); }
+:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 3px; border-radius: 5px; }
+.wrap { width: min(1280px, calc(100% - 48px)); margin-inline: auto; }
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: absolute; left: 16px; top: -70px; z-index: 20; padding: 10px 14px;
+  border-radius: 8px; background: var(--gold); color: #1a1306; font-weight: 700;
+  text-decoration: none; transition: top .15s ease;
+}
+.skip-link:focus { top: 12px; color: #1a1306; }
+
+/* Header ------------------------------------------------------------------ */
+.site-header { position: relative; }
+.header-inner { display: flex; align-items: center; gap: 24px; min-height: 72px; padding: 14px 0; }
+.brand { display: inline-flex; align-items: center; gap: 11px; flex: none; color: var(--text); text-decoration: none; }
+.brand:hover { color: var(--text); }
+.brand-mark {
+  display: grid; place-items: center; width: 36px; height: 36px; padding-bottom: 3px;
+  border: 1px solid var(--gold-deep); border-radius: 9px;
+  background: linear-gradient(155deg, rgba(227,182,94,.2), rgba(227,182,94,.025));
+  color: var(--gold-bright); font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1;
+}
+.brand-name { font-family: var(--serif); font-size: 27px; font-weight: 600; line-height: 1; letter-spacing: -.012em; }
+.tagline {
+  margin: 0; padding-left: 24px; border-left: 1px solid var(--line);
+  color: var(--muted); font-size: 13px; line-height: 1.35; letter-spacing: .01em;
+}
+.header-links { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.header-links a {
+  display: inline-flex; align-items: center; gap: 5px; padding: 8px 12px; border-radius: 8px;
+  color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: .015em; text-decoration: none;
+  transition: background .16s ease, color .16s ease;
+}
+.header-links a:hover { background: rgba(227,182,94,.1); color: var(--gold-bright); }
+.header-links a span { color: var(--gold); font-size: 11px; }
+
+/* Runtime strip ----------------------------------------------------------- */
+.runtime-bar {
+  border-top: 1px solid rgba(227,182,94,.17); border-bottom: 1px solid var(--line);
+  background: rgba(14,12,9,.72);
+}
+.runtime-inner { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 38px; padding: 7px 0; font-size: 12px; }
+.runtime-claim { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; color: #d9d0bc; letter-spacing: .012em; }
+.claim-diamond { color: var(--gold); font-size: 8px; margin-right: 1px; }
+.runtime-claim .sep { color: var(--gold-deep); }
+.runtime-status { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--gold); box-shadow: 0 0 0 3px rgba(227,182,94,.12); }
+.runtime-status[data-state="loading"] .status-dot { animation: pulse 1.5s ease-in-out infinite; }
+.runtime-status[data-state="ready"] .status-dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(168,199,138,.13); }
+.runtime-status[data-state="busy"] .status-dot { background: var(--gold-bright); animation: pulse 1s ease-in-out infinite; }
+.runtime-status[data-state="error"] .status-dot { background: var(--bad); box-shadow: 0 0 0 3px rgba(231,163,182,.12); }
+.retry-inline {
+  margin-left: 2px; padding: 3px 8px; border: 1px solid rgba(231,163,182,.42); border-radius: 6px;
+  background: rgba(231,163,182,.08); color: #f6c6d3; font: 600 11px var(--sans); cursor: pointer; white-space: nowrap;
+}
+.retry-inline:hover { background: rgba(231,163,182,.16); }
+
+/* Intro ------------------------------------------------------------------- */
+.intro {
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr);
+  gap: 56px; align-items: end; padding: 30px 0 24px;
+}
+.eyebrow {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 12px;
+  color: var(--gold); font-size: var(--eyebrow-size); font-weight: 600; line-height: 1.3;
+  letter-spacing: .17em; text-transform: uppercase;
+}
+.eyebrow-rule { display: inline-block; width: 28px; height: 1px; background: var(--gold-deep); flex: none; }
+h1 {
+  font-family: var(--serif); font-weight: 500; font-size: clamp(2.3rem, 4vw, 3.45rem);
+  line-height: 1.01; letter-spacing: -.028em; color: #f5efe2; text-wrap: balance;
+}
+h1 em { color: var(--gold-bright); font-style: italic; font-weight: 400; }
+.intro-side p { max-width: 450px; color: var(--muted); font-size: 14px; line-height: 1.62; }
+.intro-points { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 15px 0 0; padding: 0; list-style: none; }
+.intro-points li { display: inline-flex; align-items: center; gap: 6px; color: #c9bfad; font-size: 11.5px; letter-spacing: .012em; }
+.intro-points li span { color: var(--gold); font: 600 9.5px var(--mono); letter-spacing: .04em; }
+.noscript {
+  margin: 16px auto 0; padding: 12px 16px; border: 1px solid rgba(231,163,182,.35); border-radius: 10px;
+  background: rgba(231,163,182,.08); color: #f4d8e1; font-size: 13px; line-height: 1.55;
+}
+
+/* Workspace panels -------------------------------------------------------- */
+.workspace { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: 20px; align-items: stretch; }
+.panel {
+  position: relative; min-width: 0; padding: 21px 24px 22px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(26,22,16,.95), rgba(18,15,11,.965));
+  box-shadow: 0 32px 64px -42px #000, inset 0 1px 0 rgba(255,228,177,.055);
+}
+.panel::before {
+  content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(238,197,120,.55), transparent);
+}
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; min-width: 0; }
+.panel-no {
+  flex: none; padding: 3px 7px; border: 1px solid rgba(227,182,94,.38); border-radius: 999px;
+  color: var(--gold); font: 600 10px/1.1 var(--mono); letter-spacing: .08em;
+}
+.panel-head h2 { font-family: var(--serif); font-size: 20px; font-weight: 500; line-height: 1.1; letter-spacing: -.01em; }
+.panel-tag {
+  margin-left: auto; color: var(--faint); font-size: 10px; font-weight: 600; line-height: 1.3;
+  letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bench { display: flex; flex-direction: column; }
+
+/* Form -------------------------------------------------------------------- */
+.field + .field { margin-top: 11px; }
+.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.field-label { color: var(--gold-bright); font: 700 11px var(--mono); letter-spacing: .18em; }
+.field-sub { color: var(--faint); font-size: 10.5px; letter-spacing: .035em; }
+textarea, .scope-row input {
+  color: #f6eedc; background: var(--inset); border: 1px solid #362d20; border-radius: 9px;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+textarea {
+  display: block; width: 100%; min-height: 68px; padding: 10px 13px; resize: vertical;
+  font-family: var(--mono); font-size: 15px; line-height: 1.5; letter-spacing: .005em;
+  tab-size: 4; white-space: pre; overflow: auto;
+}
+textarea::placeholder, .scope-row input::placeholder { color: #817663; opacity: 1; }
+textarea:hover, .scope-row input:hover { border-color: #5a482e; background: #0f0d0a; }
+textarea:focus, .scope-row input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(227,182,94,.16); background: #0f0c08; }
+textarea[aria-invalid="true"], .scope-row input[aria-invalid="true"] { border-color: rgba(231,163,182,.78); box-shadow: 0 0 0 3px rgba(231,163,182,.1); }
+
+.examples-block { margin-top: 15px; }
+.mini-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.mini-title { color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .13em; text-transform: uppercase; }
+.mini-note { color: var(--faint); font-size: 10.5px; font-style: italic; }
+.examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.example {
+  appearance: none; display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%;
+  padding: 8px 10px 9px; border: 1px solid var(--line); border-radius: 9px;
+  background: rgba(255,255,255,.012); color: var(--text); text-align: left; cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, transform .12s ease;
+}
+.example:hover { border-color: rgba(227,182,94,.5); background: rgba(227,182,94,.055); }
+.example:hover .ex-name { color: var(--gold-bright); }
+.example:active { transform: translateY(1px); }
+.ex-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #eae1cf; font-size: 11.5px; font-weight: 600; line-height: 1.25; letter-spacing: .005em; }
+.ex-go { color: var(--gold-deep); font: 500 9px var(--mono); letter-spacing: .05em; white-space: nowrap; }
+.ex-code { color: var(--muted); font: 11px/1.42 var(--mono); overflow-wrap: anywhere; }
+.ex-code .arrow { color: var(--gold-deep); padding: 0 1px; }
+
+.options { margin-top: 15px; }
+.option-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 14px; }
+.check { display: inline-flex; align-items: center; gap: 7px; color: #e8dfcd; font-size: 12.5px; font-weight: 600; line-height: 1.3; cursor: pointer; }
+.check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.check-note { color: var(--faint); font: 500 10px var(--mono); font-weight: 500; letter-spacing: .01em; }
+.scope-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 10px; transition: opacity .16s ease; }
+.scope-row > label { color: #e8dfcd; font-size: 12.5px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+.label-note { display: block; margin-top: 1px; color: var(--faint); font-size: 10px; font-weight: 400; letter-spacing: .02em; }
+.label-note code { font-size: 10px; }
+.scope-row input { width: 100%; min-width: 0; height: 38px; padding: 0 12px; font-size: 13.5px; }
+.scope-row.is-disabled { opacity: .42; }
+.scope-row.is-disabled input { cursor: not-allowed; }
+.option-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.option-foot p { max-width: 390px; color: var(--faint); font-size: 11px; line-height: 1.45; }
+.link-button {
+  appearance: none; flex: none; padding: 0; border: 0; background: none; color: var(--gold);
+  font: 600 11px/1.45 var(--sans); white-space: nowrap; cursor: pointer;
+  text-decoration: underline; text-decoration-color: rgba(227,182,94,.35); text-underline-offset: 3px;
+}
+.link-button:hover { color: var(--gold-bright); text-decoration-color: var(--gold-bright); }
+
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 14px; margin-top: 16px; }
+.primary {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 46px; padding: 0 13px 0 18px; border: 1px solid #f0cc83; border-radius: 9px;
+  background: linear-gradient(180deg, #f0c878, #dba94f); color: #1b1306;
+  font: 700 14px/1 var(--sans); letter-spacing: .01em; cursor: pointer;
+  box-shadow: 0 10px 22px -12px rgba(227,182,94,.55), inset 0 1px 0 rgba(255,255,255,.35);
+  transition: filter .15s ease, transform .12s ease, box-shadow .15s ease, opacity .15s ease;
+}
+.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: 0 13px 26px -12px rgba(227,182,94,.68), inset 0 1px 0 rgba(255,255,255,.4); }
+.primary:active:not(:disabled) { transform: translateY(1px); }
+.primary:disabled { cursor: not-allowed; opacity: .46; box-shadow: none; filter: saturate(.55); }
+.primary kbd {
+  padding: 4px 6px; border: 1px solid rgba(29,20,6,.22); border-radius: 5px;
+  background: rgba(29,20,6,.12); color: #37260a; font: 600 10px var(--mono); white-space: nowrap;
+}
+.primary .spinner { color: #2a1c07; }
+.form-note { display: inline-flex; align-items: center; gap: 7px; color: var(--faint); font-size: 11px; line-height: 1.4; }
+.lock-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--gold-deep); }
+.spinner {
+  display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes slide { 0% { left: -40%; } 100% { left: 105%; } }
+@keyframes breathe { 0%, 100% { opacity: .72; transform: scale(.985); } 50% { opacity: 1; transform: scale(1); } }
+
+/* Report ------------------------------------------------------------------ */
+.report-panel { display: flex; flex-direction: column; }
+.report-stage { position: relative; display: flex; flex: 1; min-height: 0; }
+.report-body { display: flex; flex: 1; flex-direction: column; min-width: 0; transition: opacity .18s ease, filter .18s ease; }
+.report-stage[aria-busy="true"] .report-body { opacity: .24; filter: saturate(.6); pointer-events: none; user-select: none; }
+.report-busy { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(15,13,10,.18); border-radius: 8px; }
+.busy-pill {
+  display: inline-flex; align-items: center; gap: 9px; padding: 10px 15px;
+  border: 1px solid rgba(227,182,94,.4); border-radius: 999px; background: #1a150e;
+  color: var(--gold-bright); font-size: 12px; font-weight: 600; letter-spacing: .02em;
+  box-shadow: 0 16px 32px -16px #000;
+}
+.state-view { display: flex; flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 360px; padding: 8px 4px 12px; }
+.seal { flex: none; width: 112px; height: 112px; margin-bottom: 16px; color: var(--gold); }
+.seal svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.seal.is-loading svg { animation: breathe 2.6s ease-in-out infinite; transform-origin: center; }
+.state-view .eyebrow { margin-bottom: 9px; font-size: 10px; }
+.state-view h3 { margin-bottom: 9px; font-family: var(--serif); font-size: clamp(1.6rem, 2.3vw, 2.12rem); font-weight: 500; line-height: 1.08; letter-spacing: -.02em; color: #f3eddf; text-wrap: balance; }
+.state-view > p:not(.eyebrow):not(.loading-detail) { max-width: 445px; color: var(--muted); font-size: 13.5px; line-height: 1.62; }
+.loading-track { position: relative; width: min(300px, 100%); height: 2px; margin: 20px 0 10px; overflow: hidden; border-radius: 99px; background: rgba(227,182,94,.13); }
+.loading-track::after { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 38%; border-radius: 99px; background: linear-gradient(90deg, transparent, var(--gold), transparent); animation: slide 1.7s ease-in-out infinite; }
+.loading-detail { color: var(--faint); font: 11.5px/1.55 var(--mono); }
+.awaiting-list { display: grid; gap: 6px; margin: 17px 0 0; padding: 0; list-style: none; }
+.awaiting-list li { display: flex; align-items: baseline; gap: 8px; color: #c9bfad; font-size: 12px; line-height: 1.5; }
+.awaiting-list li::before { content: "—"; color: var(--gold-deep); }
+.state-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.secondary-btn {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 38px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: rgba(255,255,255,.025); color: var(--text); font: 600 12.5px var(--sans);
+  text-decoration: none; cursor: pointer;
+}
+.secondary-btn:hover { border-color: var(--gold); background: rgba(227,182,94,.07); color: var(--gold-bright); }
+
+.result-view { display: flex; flex: 1; flex-direction: column; gap: 13px; min-width: 0; }
+.result-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
+.status-badge {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px 6px 9px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(255,255,255,.025);
+  color: var(--text); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .12em; white-space: nowrap;
+}
+.status-badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px rgba(255,255,255,.09); }
+.status-badge[data-status="DIFFERENT"] { color: #ffc384; border-color: rgba(240,174,106,.45); background: rgba(240,174,106,.1); }
+.status-badge[data-status="EQUIVALENT"] { color: #c1e1a7; border-color: rgba(168,199,138,.45); background: rgba(168,199,138,.1); }
+.status-badge[data-status="UNDECIDED"] { color: #c4d3e8; border-color: rgba(183,199,222,.4); background: rgba(183,199,222,.09); }
+.status-badge[data-status="INVALID"], .status-badge[data-status="UNSUPPORTED"], .status-badge[data-status="INTERNAL_ERROR"] { color: #f1b4c9; border-color: rgba(231,163,182,.42); background: rgba(231,163,182,.09); }
+.result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 4px; color: var(--faint); font: 500 10.5px var(--mono); white-space: nowrap; }
+.result-meta .meta-sep { opacity: .6; }
+.result-meta .exit { padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
+.result-head { margin-top: 1px; }
+.result-title { margin: 0; color: #f4eee0; font-family: var(--serif); font-size: clamp(1.55rem, 2.45vw, 2.1rem); font-weight: 500; line-height: 1.1; letter-spacing: -.022em; text-wrap: balance; }
+.result-title em { color: var(--gold-bright); font-style: italic; font-weight: 400; }
+.result-sub { max-width: 640px; margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+
+.witness-card {
+  position: relative; overflow: hidden; padding: 13px 16px 12px;
+  border: 1px solid rgba(227,182,94,.32); border-radius: 12px;
+  background: linear-gradient(135deg, rgba(227,182,94,.085), rgba(227,182,94,.015) 55%, rgba(255,255,255,.012));
+}
+.witness-card::after { content: ""; position: absolute; right: -24px; bottom: -46px; width: 150px; height: 150px; border: 1px solid rgba(227,182,94,.12); border-radius: 50%; pointer-events: none; }
+.witness-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.witness-label { color: var(--gold); font-size: 10px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.side-chip {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 3px 9px;
+  border: 1px solid rgba(227,182,94,.32); border-radius: 999px; background: rgba(13,11,8,.4);
+  color: var(--gold-bright); font: 600 10px var(--mono); letter-spacing: .025em; white-space: nowrap;
+}
+.witness-repr { position: relative; z-index: 1; color: #fff5dd; font: 500 clamp(1.25rem, 2vw, 1.65rem)/1.25 var(--mono); letter-spacing: -.01em; overflow-wrap: anywhere; white-space: pre-wrap; word-break: break-word; }
+.witness-hex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin-top: 9px; padding-top: 9px; border-top: 1px dashed rgba(227,182,94,.2); }
+.hex-label { color: var(--faint); font-size: 9.5px; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; }
+.witness-hex { color: #ded4bf; font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.witness-length { margin-left: auto; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.equiv-card {
+  display: flex; align-items: center; gap: 15px; padding: 15px 16px;
+  border: 1px solid rgba(168,199,138,.3); border-radius: 12px;
+  background: linear-gradient(135deg, rgba(168,199,138,.075), rgba(255,255,255,.012));
+}
+.equiv-symbol { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border: 1px solid rgba(168,199,138,.34); border-radius: 10px; background: rgba(13,11,8,.35); color: #c7e3af; font: 500 28px/1 var(--serif); }
+.equiv-copy strong { display: block; margin-bottom: 2px; color: #eaf0df; font-size: 13px; font-weight: 600; }
+.equiv-copy span { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+.report-section { padding-top: 12px; border-top: 1px solid var(--line); }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; margin-bottom: 9px; }
+.section-title { color: var(--muted); font-size: 10.5px; font-weight: 600; line-height: 1.3; letter-spacing: .13em; text-transform: uppercase; }
+.section-note { margin-left: auto; color: var(--faint); font-size: 10.5px; line-height: 1.35; }
+.section-foot { margin-top: 8px; color: var(--faint); font-size: 11px; line-height: 1.5; }
+.direction-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.direction-card { min-width: 0; padding: 10px 12px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(9,8,6,.28); }
+.direction-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.direction-name { color: var(--gold-bright); font: 700 10.5px var(--mono); letter-spacing: .04em; white-space: nowrap; }
+.direction-desc { margin-bottom: 7px; color: var(--faint); font-size: 10px; line-height: 1.35; }
+.outcome-pill { display: inline-flex; align-items: center; flex: none; padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font: 700 9px var(--mono); line-height: 1.35; letter-spacing: .07em; white-space: nowrap; }
+.outcome-pill[data-outcome="FOUND"] { color: #ffc384; }
+.outcome-pill[data-outcome="NONE"] { color: #c1e1a7; }
+.outcome-pill[data-outcome="UNDECIDED"] { color: #c4d3e8; }
+.outcome-pill[data-outcome="EQUIVALENT"] { color: #c1e1a7; }
+.direction-bytes { color: #fff3d7; font: 500 15px/1.35 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.direction-meta { margin-top: 4px; color: var(--muted); font: 11px/1.45 var(--mono); overflow-wrap: anywhere; }
+.direction-empty { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.direction-empty strong { display: block; margin-bottom: 2px; color: #dbe7cc; font-weight: 600; }
+.direction-empty.is-undecided strong { color: #c4d3e8; }
+
+.stats-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--line);
+}
+.stat { min-width: 0; padding: 9px 11px 10px; background: rgba(13,11,8,.62); }
+.stat-label { min-height: 1.35em; color: var(--faint); font-size: 9.5px; line-height: 1.35; letter-spacing: .065em; text-transform: uppercase; }
+.stat-value { margin-top: 3px; overflow: hidden; color: #f0e8d5; font: 500 17px/1.15 var(--mono); letter-spacing: -.02em; white-space: nowrap; text-overflow: ellipsis; }
+.stat.is-primary .stat-value { color: var(--gold-bright); }
+
+.scope-card { padding: 11px 12px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(9,8,6,.28); }
+.scope-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
+.scope-kind { display: inline-flex; flex: none; padding: 2px 7px; border: 1px solid rgba(227,182,94,.32); border-radius: 5px; background: rgba(227,182,94,.06); color: var(--gold-bright); font: 600 9.5px var(--mono); line-height: 1.4; letter-spacing: .05em; white-space: nowrap; }
+.scope-domain { color: var(--muted); font: 11.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.scope-domain code { color: #e9dfca; }
+.scope-head .outcome-pill { margin-left: auto; }
+.scope-outcome { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.scope-witness { color: #fff3d7; font: 500 16px/1.35 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.scope-outcome .side-chip { margin-left: 0; }
+.scope-meta { margin-top: 4px; color: var(--muted); font: 11px/1.5 var(--mono); overflow-wrap: anywhere; }
+.scope-text { color: #d8cfbd; font-size: 12.5px; line-height: 1.55; }
+.scope-stats { margin-top: 7px; color: var(--faint); font-size: 11px; line-height: 1.5; }
+.scope-directions { display: grid; gap: 5px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.scope-direction { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.scope-direction-name { color: var(--gold); font: 700 9.5px var(--mono); letter-spacing: .04em; white-space: nowrap; }
+.scope-direction code { color: #ede3cd; font: 11.5px/1.5 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.scope-direction .dim { color: var(--faint); }
+
+.callout { padding: 14px 16px 15px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.02); }
+.callout-label { margin-bottom: 8px; color: var(--gold); font: 700 10.5px var(--mono); line-height: 1.5; letter-spacing: .05em; text-transform: uppercase; overflow-wrap: anywhere; }
+.callout-message { color: #fff2e6; font: 500 15px/1.5 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.callout-hint { margin-top: 9px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.callout.bad { border-color: rgba(231,163,182,.3); background: linear-gradient(135deg, rgba(231,163,182,.075), rgba(255,255,255,.01)); }
+.callout.bad .callout-label { color: #f1b4c9; }
+.callout.cool { border-color: rgba(183,199,222,.28); background: linear-gradient(135deg, rgba(183,199,222,.075), rgba(255,255,255,.01)); }
+.callout.cool .callout-label { color: #c4d3e8; }
+
+.command-block { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); }
+.command-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px 7px; border-bottom: 1px solid rgba(255,255,255,.045); }
+.command-title { color: var(--faint); font-size: 9.5px; font-weight: 600; line-height: 1.4; letter-spacing: .11em; text-transform: uppercase; }
+.copy-button {
+  appearance: none; display: inline-flex; align-items: center; gap: 5px; flex: none;
+  padding: 4px 9px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: rgba(227,182,94,.06); color: var(--gold-bright); font: 600 10.5px var(--sans); cursor: pointer; white-space: nowrap;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.copy-button:hover { border-color: var(--gold-deep); background: rgba(227,182,94,.13); }
+.copy-button.copied { border-color: rgba(168,199,138,.5); background: rgba(168,199,138,.09); color: #c9e5b1; }
+.command-code { display: block; padding: 10px 12px 11px; color: #e8dfcb; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; user-select: all; }
+.raw-block { padding-top: 10px; border-top: 1px solid var(--line); }
+.raw-block summary { display: flex; align-items: center; gap: 7px; padding: 3px 0; color: var(--muted); font-size: 10.5px; font-weight: 600; line-height: 1.4; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; list-style: none; }
+.raw-block summary::-webkit-details-marker { display: none; }
+.raw-block summary::before { content: "+"; display: inline-block; width: 11px; flex: none; color: var(--gold); font: 500 14px/1 var(--mono); letter-spacing: 0; }
+.raw-block[open] summary::before { content: "−"; }
+.raw-summary-label { display: inline-flex; align-items: center; gap: 4px; }
+.raw-meta { margin-left: auto; color: var(--faint); font: 500 10px var(--mono); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.raw-pre { max-height: 240px; margin: 8px 0 0; padding: 11px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: #0a0907; color: #cfc5af; font: 11px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.result-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: auto; padding-top: 2px; color: var(--faint); font-size: 10.5px; line-height: 1.5; }
+
+/* Footer ------------------------------------------------------------------ */
+.site-footer { margin-top: 42px; padding: 34px 0 26px; border-top: 1px solid var(--line); background: rgba(11,10,8,.6); }
+.footer-top { display: grid; grid-template-columns: minmax(220px, .62fr) minmax(0, 1.38fr); gap: 44px; align-items: start; }
+.footer-intro h2 { max-width: 330px; margin-top: 0; font-family: var(--serif); font-size: clamp(1.8rem, 2.8vw, 2.5rem); font-weight: 500; line-height: 1.06; letter-spacing: -.025em; color: #f1eadc; text-wrap: balance; }
+.footer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.footer-grid h3 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; color: var(--text); font-family: var(--serif); font-size: 18px; font-weight: 500; line-height: 1.2; }
+.footer-mark { color: var(--gold); font: 600 16px var(--mono); }
+.is-list, .isnot-list { display: grid; gap: 9px; padding: 0; list-style: none; }
+.is-list li, .isnot-list li { position: relative; padding-left: 15px; color: var(--muted); font-size: 12.5px; line-height: 1.57; }
+.is-list li::before, .isnot-list li::before { content: ""; position: absolute; left: 0; top: .64em; width: 5px; height: 5px; border: 1px solid var(--gold-deep); border-radius: 50%; }
+.isnot-list li::before { border-color: rgba(231,163,182,.5); }
+.is-list strong, .isnot-list strong { color: #e9e0ce; font-weight: 600; }
+.is-list code, .isnot-list code { color: var(--gold-bright); font-size: 11.5px; }
+.footer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; line-height: 1.5; }
+.footer-meta nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.footer-meta a { color: var(--muted); text-decoration: none; }
+.footer-meta a:hover { color: var(--gold-bright); text-decoration: underline; }
+.build-note { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--faint); overflow-wrap: anywhere; }
+.colophon { margin-top: 12px; color: var(--faint); font-size: 10.5px; line-height: 1.55; }
+.colophon a { color: var(--muted); }
+
+/* Responsive -------------------------------------------------------------- */
+@media (max-width: 1080px) {
+  .intro { gap: 34px; }
+  .bench .panel-tag { display: none; }
+  .scope-row { grid-template-columns: 1fr; gap: 5px; }
+}
+@media (max-width: 980px) {
+  .intro { grid-template-columns: 1fr; gap: 14px; align-items: start; padding: 25px 0 21px; }
+  .intro-side p { max-width: 620px; }
+  .workspace { grid-template-columns: 1fr; }
+  .report-body { min-height: 0; }
+  .state-view { min-height: 300px; }
+  .footer-top { grid-template-columns: 1fr; gap: 24px; }
+  .footer-intro h2 { max-width: 480px; }
+}
+@media (max-width: 760px) {
+  .wrap { width: calc(100% - 28px); }
+  .header-inner { flex-wrap: wrap; gap: 8px 14px; min-height: 0; padding: 13px 0 11px; }
+  .brand-mark { width: 32px; height: 32px; font-size: 21px; }
+  .brand-name { font-size: 24px; }
+  .tagline { order: 3; flex-basis: 100%; padding-left: 0; border-left: 0; font-size: 12.5px; }
+  .header-links { margin-left: auto; }
+  .header-links a { padding: 7px 9px; }
+  .runtime-inner { flex-direction: column; align-items: flex-start; gap: 4px; min-height: 0; padding: 8px 0; }
+  .runtime-claim { font-size: 11.5px; }
+  .runtime-status { margin-left: 0; font-size: 11px; }
+  .footer-grid { grid-template-columns: 1fr; gap: 22px; }
+  .footer-meta { margin-top: 24px; }
+  .build-note { margin-left: 0; }
+  .panel { padding: 18px 16px 18px; border-radius: 15px; }
+  .panel::before { left: 16px; right: 16px; }
+  .panel-tag { display: none; }
+  .state-view { padding-left: 0; padding-right: 0; }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .option-foot { flex-wrap: wrap; }
+  .form-note { flex-basis: 100%; }
+}
+@media (max-width: 560px) {
+  .examples { grid-template-columns: 1fr; }
+  .intro-points { gap: 6px 12px; }
+  .result-meta { font-size: 10px; }
+  .direction-grid { grid-template-columns: 1fr; }
+  .scope-head .outcome-pill { margin-left: 0; }
+  .witness-length { margin-left: 0; }
+  .section-note { margin-left: 0; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+</style>
+</head>
+<body id="top">
+<a class="skip-link" href="#workspace">Skip to comparison</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top" aria-label="Witness playground, back to top">
+      <span class="brand-mark" aria-hidden="true">W</span>
+      <span class="brand-name">Witness</span>
+    </a>
+    <p class="tagline">A migration safety report for regex validators</p>
+    <nav class="header-links" aria-label="Witness project links">
+      <a href="https://github.com/Nomad1331/witness" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/Nomad1331/witness/tree/main/docs" target="_blank" rel="noopener noreferrer">Docs <span aria-hidden="true">↗</span></a>
+    </nav>
+  </div>
+</header>
+
+<div class="runtime-bar">
+  <div class="wrap runtime-inner">
+    <p class="runtime-claim">
+      <span class="claim-diamond" aria-hidden="true">◆</span>
+      Runs entirely in your browser <span class="sep" aria-hidden="true">·</span> Python via Pyodide <span class="sep" aria-hidden="true">·</span> no backend
+    </p>
+    <p class="runtime-status" id="runtime-status" data-state="loading" role="status" aria-live="polite">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span id="runtime-status-text">Loading Python engine…</span>
+      <button class="retry-inline" id="runtime-retry" type="button" hidden>Retry</button>
+    </p>
+  </div>
+</div>
+
+<noscript>
+  <div class="wrap noscript" role="alert">
+    This playground runs Witness with JavaScript and WebAssembly inside your browser. Enable JavaScript and reload. Nothing you type is sent to a server.
+  </div>
+</noscript>
+
+<main class="wrap" id="main">
+  <section class="intro" aria-labelledby="page-title">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Regex migration, cross-examined</p>
+      <h1 id="page-title">See what the change<br><em>lets through.</em></h1>
+    </div>
+    <div class="intro-side">
+      <p>Witness compares an old and a new validator across every byte string in its regex fragment, then returns the shortest counterexample — or proves none exists.</p>
+      <ul class="intro-points" aria-label="What each comparison gives you">
+        <li><span>01</span>Byte-exact verdict</li>
+        <li><span>02</span>Shortest witness + hex</li>
+        <li><span>03</span>No guess if a budget runs out</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="workspace" id="workspace">
+    <section class="panel bench" aria-labelledby="bench-title">
+      <div class="panel-head">
+        <span class="panel-no" aria-hidden="true">01</span>
+        <h2 id="bench-title">Patterns</h2>
+        <span class="panel-tag">byte fragment · full match</span>
+      </div>
+
+      <form id="compare-form" novalidate>
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="old-pattern">OLD</label>
+            <span class="field-sub" id="old-note">pattern 1 · before</span>
+          </div>
+          <textarea id="old-pattern" name="old" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-describedby="old-help">[a-z]{2,5}</textarea>
+        </div>
+        <p class="sr-only" id="old-help">The old validator regex, named pattern 1. It is interpreted as a full-match regex over bytes in Witness's supported fragment.</p>
+
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="new-pattern">NEW</label>
+            <span class="field-sub" id="new-note">pattern 2 · after</span>
+          </div>
+          <textarea id="new-pattern" name="new" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-describedby="new-help">[a-z]{3,6}</textarea>
+        </div>
+        <p class="sr-only" id="new-help">The new validator regex, named pattern 2. It is interpreted as a full-match regex over bytes in Witness's supported fragment.</p>
+
+        <div class="examples-block">
+          <div class="mini-head"><span class="mini-title" id="examples-title">Examples</span><span class="mini-note">load &amp; run</span></div>
+          <div class="examples" id="examples" role="group" aria-labelledby="examples-title"></div>
+        </div>
+
+        <fieldset class="options">
+          <legend class="sr-only">Comparison options</legend>
+          <div class="option-row">
+            <label class="check"><input type="checkbox" id="directions" checked><span>Both directions</span><span class="check-note">OLD_ONLY + NEW_ONLY</span></label>
+            <label class="check"><input type="checkbox" id="printable"><span>Printable only</span><span class="check-note">ASCII 0x20–0x7E</span></label>
+          </div>
+          <div class="scope-row" id="scope-row">
+            <label for="scope-pattern">Scope <span class="label-note">optional · <code>--within</code></span></label>
+            <input type="text" id="scope-pattern" name="scope" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="e.g. [a-z]+" aria-describedby="scope-help">
+          </div>
+          <div class="option-foot">
+            <p id="scope-help">Adds a second search inside a declared domain. The global verdict is unchanged. Empty = no scoped search.</p>
+            <button class="link-button" id="printable-demo" type="button">Printable example <span aria-hidden="true">→</span></button>
+          </div>
+        </fieldset>
+
+        <div class="form-actions">
+          <button class="primary" id="compare-button" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" disabled>
+            <span class="spinner" id="compare-spinner" aria-hidden="true" hidden></span>
+            <span id="compare-label">Compare</span>
+            <kbd aria-hidden="true">Ctrl/⌘ ↵</kbd>
+          </button>
+          <p class="form-note"><span class="lock-dot" aria-hidden="true"></span>Patterns never leave this tab</p>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel report-panel" id="report-panel" aria-labelledby="report-title">
+      <div class="panel-head">
+        <span class="panel-no" aria-hidden="true">02</span>
+        <h2 id="report-title">Report</h2>
+        <span class="panel-tag" id="report-tag">waiting for engine</span>
+      </div>
+      <div class="report-stage" id="report-stage" aria-busy="true">
+        <div class="report-body" id="report" data-status="" data-request="0"></div>
+        <div class="report-busy" id="report-busy" role="status" hidden>
+          <div class="busy-pill"><span class="spinner" aria-hidden="true"></span><span>Comparing in this tab…</span></div>
+        </div>
+      </div>
+      <div class="sr-only" id="sr-status" role="status" aria-live="polite" aria-atomic="true"></div>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-intro">
+        <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Read the verdict correctly</p>
+        <h2>What this is — and what it isn’t.</h2>
+      </div>
+      <div class="footer-grid">
+        <section aria-labelledby="is-title">
+          <h3 id="is-title"><span class="footer-mark" aria-hidden="true">+</span>What this is</h3>
+          <ul class="is-list">
+            <li><strong>Exact, product-bounded equivalence.</strong> A verdict covers the two patterns as written over all 256 byte strings, up to Witness’s deterministic NFA, DFA, product and work budgets.</li>
+            <li><strong>No guessing.</strong> If a budget runs out, Witness says <code>UNDECIDED</code> and makes no equivalence claim.</li>
+            <li><strong>Directional evidence.</strong> A shortest witness, its hex, OLD_ONLY and NEW_ONLY searches, and optional printable or in-scope searches.</li>
+          </ul>
+        </section>
+        <section aria-labelledby="isnot-title">
+          <h3 id="isnot-title"><span class="footer-mark" aria-hidden="true">−</span>What this is not</h3>
+          <ul class="isnot-list">
+            <li><strong>A proof about your real validator.</strong> A clean conformance sample is not a proof; Witness only reasons about the pattern fragment it is given.</li>
+            <li><strong>A full Python/PCRE engine.</strong> Syntax outside Witness’s closed fragment is rejected, not silently re-interpreted.</li>
+            <li><strong>A migration policy.</strong> Deciding whether a widening or narrowing is allowed belongs to your contract and your domain.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <div class="footer-meta">
+      <p>Runs locally in this tab · no analytics · no pattern upload</p>
+      <nav aria-label="Witness documentation">
+        <a href="https://github.com/Nomad1331/witness" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Nomad1331/witness/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
+        <a href="https://github.com/Nomad1331/witness/blob/main/docs/SPEC.md" target="_blank" rel="noopener noreferrer">Specification</a>
+        <a href="https://github.com/Nomad1331/witness/blob/main/docs/LIMITS.md" target="_blank" rel="noopener noreferrer">Limits</a>
+      </nav>
+      <p class="build-note" id="build-note">Embedded witness source</p>
+    </div>
+    <p class="colophon">Static page. Pyodide loads from a pinned jsDelivr URL; no pattern is sent anywhere. <a href="https://github.com/Nomad1331/witness/blob/main/docs/playground/README.md" target="_blank" rel="noopener noreferrer">Playground notes, build and limits</a>.</p>
+  </div>
+</footer>
+
+<template id="seal-template">
+  <svg viewBox="0 0 144 144" aria-hidden="true" focusable="false">
+    <circle cx="72" cy="72" r="68" fill="none" stroke="currentColor" stroke-opacity=".24"/>
+    <circle cx="72" cy="72" r="57" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="1.5 7"/>
+    <circle cx="72" cy="72" r="45" fill="none" stroke="currentColor" stroke-opacity=".38"/>
+    <path d="M72 27v8M72 109v8M27 72h8M109 72h8" stroke="currentColor" stroke-opacity=".55" stroke-width="1.5"/>
+    <text x="72" y="88" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="48" fill="currentColor">W</text>
+  </svg>
+</template>
+
+<script id="witness-sources" type="application/json">__WITNESS_SOURCES_JSON__</script>
+<script id="witness-runner" type="application/json">__RUNNER_JSON__</script>
+<script id="witness-build" type="application/json">__BUILD_META_JSON__</script>
+
+<script>
+(() => {
+  'use strict';
+
+  const PYODIDE_BASE = __PYODIDE_BASE_JSON__;
+  const PYODIDE_JS_URL = PYODIDE_BASE + 'pyodide.js';
+  const LOAD_TIMEOUT_MS = 45000;
+  const RUN_TIMEOUT_MS = 30000;
+
+  const EXAMPLES = [
+    { id: 'range', name: 'Range migration', old: '[a-z]{2,5}', new: '[a-z]{3,6}', directions: true, printable: false, scope: '' },
+    { id: 'hyphen', name: 'Grouped hyphen bug', old: '([a-z]+-?)+', new: '[a-z]+(?:-[a-z]+)*', directions: true, printable: false, scope: '' },
+    { id: 'shorthand', name: 'Shorthands & anchors', old: '^\\d+$', new: '\\A[0-9]+\\Z', directions: true, printable: false, scope: '' },
+    { id: 'invalid', name: 'Invalid syntax', old: '([a-z]+', new: '[a-z]+', directions: true, printable: false, scope: '' }
+  ];
+  const PRINTABLE_DEMO = { old: 'a\\*', new: 'a.', directions: true, printable: true, scope: '' };
+
+  const $ = (id) => document.getElementById(id);
+  const dom = {
+    old: $('old-pattern'), new: $('new-pattern'), scope: $('scope-pattern'),
+    directions: $('directions'), printable: $('printable'),
+    scopeRow: $('scope-row'), scopeHelp: $('scope-help'), examples: $('examples'),
+    form: $('compare-form'), compareButton: $('compare-button'), compareLabel: $('compare-label'),
+    compareSpinner: $('compare-spinner'), printableDemo: $('printable-demo'),
+    runtimeStatus: $('runtime-status'), runtimeStatusText: $('runtime-status-text'), runtimeRetry: $('runtime-retry'),
+    report: $('report'), reportStage: $('report-stage'), reportBusy: $('report-busy'), reportTag: $('report-tag'),
+    reportPanel: $('report-panel'), srStatus: $('sr-status'), buildNote: $('build-note')
+  };
+
+  let sources, runner, build;
+  let worker = null;
+  let workerUrl = null;
+  let generation = 0;
+  let requestId = 0;
+  let phase = 'loading'; // loading | ready | busy | error
+  let pendingRun = false;
+  let stageName = 'fetching-runtime';
+  let loadTimer = null, slowTimer = null, runTimer = null, runStartedAt = 0;
+
+  const STAGE_LABELS = {
+    'fetching-runtime': 'Fetching the Python engine from jsDelivr…',
+    'mounting-sources': 'Mounting the embedded Witness modules…',
+    'warming': 'Checking the embedded runner…'
+  };
+
+  /* Small DOM builder. Dynamic strings only ever go through textContent. */
+  function appendChildren(node, children) {
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      if (Array.isArray(child)) appendChildren(node, child);
+      else if (child instanceof Node) node.appendChild(child);
+      else node.appendChild(document.createTextNode(String(child)));
+    }
+  }
+  function h(tag, props, ...children) {
+    const node = document.createElement(tag);
+    if (props) {
+      for (const [key, value] of Object.entries(props)) {
+        if (value === null || value === undefined || value === false) continue;
+        if (key === 'class') node.className = value;
+        else if (key === 'text') node.textContent = value;
+        else if (key === 'dataset') Object.assign(node.dataset, value);
+        else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2).toLowerCase(), value);
+        else if (value === true) node.setAttribute(key, '');
+        else node.setAttribute(key, String(value));
+      }
+    }
+    appendChildren(node, children);
+    return node;
+  }
+
+  function announce(text) {
+    if (!dom.srStatus) return;
+    dom.srStatus.textContent = '';
+    dom.srStatus.textContent = text;
+  }
+  function bytesLabel(n) {
+    const count = Number(n) || 0;
+    return count + (count === 1 ? ' byte' : ' bytes');
+  }
+  function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+  function hexSpaced(hex) {
+    const clean = String(hex || '').replace(/\s+/g, '');
+    if (!clean) return '(empty)';
+    return (clean.match(/.{1,2}/g) || []).join(' ');
+  }
+  function formatElapsed(ms) {
+    if (!Number.isFinite(ms)) return '';
+    if (ms < 1000) return Math.max(1, Math.round(ms)) + ' ms';
+    return (ms / 1000).toFixed(2) + ' s';
+  }
+  function normalizeResult(result) {
+    if (result && result.ok) {
+      return {
+        exitCode: result.exitCode ?? null,
+        payload: (result.payload && typeof result.payload === 'object') ? result.payload : { status: 'INTERNAL_ERROR', message: 'The embedded CLI returned no JSON result.' },
+        raw: result.raw || '', command: result.command || ''
+      };
+    }
+    const err = (result && result.error) || {};
+    const type = err.type || 'Exception';
+    return {
+      exitCode: null,
+      payload: { status: 'INTERNAL_ERROR', exception: type, message: type + ': ' + (err.message || 'Unknown Python exception') },
+      raw: '', command: (result && result.command) || ''
+    };
+  }
+  function stageLabel(name) { return STAGE_LABELS[name] || 'Preparing the Python engine…'; }
+
+  /* Runtime status and buttons -------------------------------------------- */
+  function setRuntimeStatus(state, text) {
+    dom.runtimeStatus.dataset.state = state;
+    dom.runtimeStatusText.textContent = text;
+    dom.runtimeRetry.hidden = state !== 'error';
+  }
+  function updateCompareButton() {
+    const busy = phase === 'busy';
+    dom.compareButton.disabled = phase !== 'ready';
+    dom.compareLabel.textContent = busy ? 'Comparing…' : 'Compare';
+    dom.compareSpinner.hidden = !busy;
+    dom.compareButton.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+  function setReportBusy(busy) {
+    dom.reportStage.setAttribute('aria-busy', busy ? 'true' : 'false');
+    dom.reportBusy.hidden = !busy;
+  }
+  function setLoadingDetail(text) {
+    const node = $('loading-detail');
+    if (node) node.textContent = text;
+  }
+  function clearLoadTimers() {
+    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+    if (slowTimer) { clearTimeout(slowTimer); slowTimer = null; }
+  }
+  function clearRunTimer() {
+    if (runTimer) { clearTimeout(runTimer); runTimer = null; }
+  }
+  function cleanupWorker() {
+    if (worker) {
+      try { worker.onmessage = null; worker.onerror = null; worker.onmessageerror = null; worker.terminate(); } catch (ignore) {}
+      worker = null;
+    }
+    if (workerUrl) {
+      try { URL.revokeObjectURL(workerUrl); } catch (ignore) {}
+      workerUrl = null;
+    }
+  }
+
+  /* Worker program -------------------------------------------------------- */
+  const WORKER_PROGRAM = [
+    "'use strict';",
+    "importScripts(" + JSON.stringify(PYODIDE_JS_URL) + ");",
+    "let pyodide = null;",
+    "let booted = false;",
+    "self.onmessage = async (event) => {",
+    "  const msg = event.data || {};",
+    "  try {",
+    "    if (msg.type === 'init') {",
+    "      if (booted) throw new Error('The runtime is already initialised.');",
+    "      self.postMessage({ type: 'stage', stage: 'fetching-runtime' });",
+    "      pyodide = await loadPyodide({ indexURL: msg.indexURL });",
+    "      self.postMessage({ type: 'stage', stage: 'mounting-sources' });",
+    "      pyodide.FS.mkdirTree('/witness_pkg/witness');",
+    "      for (const [name, source] of Object.entries(msg.sources)) {",
+    "        pyodide.FS.writeFile('/witness_pkg/witness/' + name, source, { encoding: 'utf8' });",
+    "      }",
+    "      pyodide.runPython(\"import sys; sys.path.insert(0, '/witness_pkg')\");",
+    "      self.postMessage({ type: 'stage', stage: 'warming' });",
+    "      pyodide.runPython(msg.runner);",
+    "      if (!pyodide.runPython(\"callable(globals().get('run_witness'))\")) {",
+    "        throw new Error('The embedded runner did not define run_witness.');",
+    "      }",
+    "      booted = true;",
+    "      self.postMessage({ type: 'ready' });",
+    "      return;",
+    "    }",
+    "    if (msg.type === 'run') {",
+    "      if (!booted || !pyodide) throw new Error('The Python runtime is not ready.');",
+    "      const run = pyodide.globals.get('run_witness');",
+    "      let text;",
+    "      try { text = run(JSON.stringify(msg.request)); } finally { run.destroy(); }",
+    "      self.postMessage({ type: 'result', id: msg.id, result: JSON.parse(text) });",
+    "      return;",
+    "    }",
+    "  } catch (error) {",
+    "    self.postMessage({ type: msg.type === 'run' ? 'result' : 'fatal', id: msg.id, error: { name: (error && error.name) || 'Error', message: (error && error.message) || String(error) } });",
+    "  }",
+    "};"
+  ].join('\n');
+
+  function makeWorker() {
+    const blob = new Blob([WORKER_PROGRAM], { type: 'text/javascript' });
+    const url = URL.createObjectURL(blob);
+    try {
+      return { worker: new Worker(url), url };
+    } catch (err) {
+      try { URL.revokeObjectURL(url); } catch (ignore) {}
+      throw err;
+    }
+  }
+
+  /* Boot / load lifecycle -------------------------------------------------- */
+  function initRuntime() {
+    if (phase === 'busy') return;
+    clearLoadTimers();
+    clearRunTimer();
+    cleanupWorker();
+    generation += 1;
+    const myGeneration = generation;
+    phase = 'loading';
+    stageName = 'fetching-runtime';
+    runTimer = null;
+    setReportBusy(false);
+    updateCompareButton();
+    setRuntimeStatus('loading', 'Loading Python engine…');
+    dom.reportTag.textContent = 'loading engine';
+    renderLoadingReport();
+
+    let made;
+    try { made = makeWorker(); } catch (err) {
+      failRuntime({ name: (err && err.name) || 'WorkerError', message: (err && err.message) || 'This browser could not create the background worker.' });
+      return;
+    }
+    worker = made.worker;
+    workerUrl = made.url;
+    worker.onmessage = (event) => {
+      if (myGeneration !== generation) return;
+      handleWorkerMessage(event.data || {});
+    };
+    worker.onerror = (event) => {
+      if (myGeneration !== generation) return;
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      failRuntime({
+        name: 'WorkerError',
+        message: (event && event.message) || 'The Python worker failed before it could start. The CDN may be unreachable from this network.'
+      });
+    };
+    worker.onmessageerror = () => {
+      if (myGeneration !== generation) return;
+      failRuntime({ name: 'MessageError', message: 'The Python worker returned a message this page could not read.' });
+    };
+
+    loadTimer = setTimeout(() => {
+      if (myGeneration !== generation || phase !== 'loading') return;
+      failRuntime({ name: 'LoadTimeout', message: 'Loading took longer than ' + Math.round(LOAD_TIMEOUT_MS / 1000) + ' seconds. The CDN may be blocked or slow on this network.' });
+    }, LOAD_TIMEOUT_MS);
+    slowTimer = setTimeout(() => {
+      if (myGeneration !== generation || phase !== 'loading') return;
+      setLoadingDetail('Still loading. The Pyodide runtime is fetched from cdn.jsdelivr.net — check that this network allows it.');
+    }, 12000);
+
+    try {
+      worker.postMessage({ type: 'init', indexURL: PYODIDE_BASE, sources, runner });
+    } catch (err) {
+      failRuntime({ name: (err && err.name) || 'WorkerPostError', message: (err && err.message) || 'The page could not hand the Witness source to the worker.' });
+    }
+  }
+
+  function failRuntime(error) {
+    clearLoadTimers();
+    clearRunTimer();
+    generation += 1;
+    cleanupWorker();
+    phase = 'error';
+    pendingRun = false;
+    updateCompareButton();
+    setReportBusy(false);
+    setRuntimeStatus('error', 'Engine unavailable');
+    renderRuntimeError(error);
+    announce('The Python engine could not run. ' + ((error && error.message) || 'Unknown error'));
+  }
+
+  function handleWorkerMessage(msg) {
+    if (msg.type === 'stage') {
+      if (phase !== 'loading') return;
+      stageName = msg.stage;
+      setLoadingDetail(stageLabel(msg.stage));
+      return;
+    }
+    if (msg.type === 'ready') {
+      if (phase !== 'loading') return;
+      clearLoadTimers();
+      phase = 'ready';
+      updateCompareButton();
+      setRuntimeStatus('ready', 'Engine ready');
+      dom.reportTag.textContent = 'awaiting comparison';
+      renderAwaitingReport();
+      announce('Python engine ready.');
+      if (pendingRun) { pendingRun = false; runComparison(); }
+      return;
+    }
+    if (msg.type === 'fatal') {
+      failRuntime(msg.error || { name: 'BootError', message: 'The Python engine failed to start.' });
+      return;
+    }
+    if (msg.type === 'result' && msg.id === requestId) {
+      handleRunResult(msg);
+    }
+  }
+
+  function runComparison() {
+    if (phase === 'error') {
+      announce('The Python engine is unavailable. Retry loading first.');
+      return;
+    }
+    if (phase === 'loading') {
+      pendingRun = true;
+      announce('The engine is still loading. This comparison will run when it is ready.');
+      return;
+    }
+    if (phase === 'busy') {
+      pendingRun = true;
+      announce('A comparison is already running. This one is queued.');
+      return;
+    }
+    if (!worker) {
+      pendingRun = true;
+      initRuntime();
+      return;
+    }
+
+    requestId += 1;
+    const request = readRequest();
+    runStartedAt = performance.now();
+    phase = 'busy';
+    pendingRun = false;
+    updateCompareButton();
+    setRuntimeStatus('busy', 'Comparing in this tab…');
+    setReportBusy(true);
+    dom.reportTag.textContent = 'comparing…';
+
+    try {
+      worker.postMessage({ type: 'run', id: requestId, request });
+      runTimer = setTimeout(handleRunTimeout, RUN_TIMEOUT_MS);
+    } catch (err) {
+      failRuntime({ name: (err && err.name) || 'WorkerPostError', message: (err && err.message) || 'The comparison request could not be sent to the worker.' });
+    }
+    announce('Comparing the old and new patterns in this tab.');
+  }
+
+  function handleRunTimeout() {
+    if (phase !== 'busy') return;
+    runTimer = null;
+    failRuntime({
+      name: 'RunTimeout',
+      message: 'The search ran longer than ' + Math.round(RUN_TIMEOUT_MS / 1000) + ' seconds and was stopped by the page. No verdict was produced. This browser watchdog is not a Witness result.'
+    });
+  }
+
+  function handleRunResult(msg) {
+    clearRunTimer();
+    if (phase !== 'busy') return;
+    const elapsed = performance.now() - runStartedAt;
+    const myResult = msg.error
+      ? { ok: false, error: { type: msg.error.name || 'BrowserError', message: msg.error.message || 'The Python call failed.' } }
+      : (msg.result || { ok: false, error: { type: 'WorkerError', message: 'The worker returned no result.' } });
+    phase = 'ready';
+    updateCompareButton();
+    setReportBusy(false);
+    setRuntimeStatus('ready', 'Engine ready');
+
+    try {
+      renderResult(myResult, elapsed);
+      announceResult(normalizeResult(myResult).payload);
+    } catch (err) {
+      console.error('Witness playground render error:', err);
+      renderPageError('The report could not be displayed', 'The comparison returned, but the page failed while drawing the result. Your patterns are still in the form; try Compare again.', err);
+      announce('The comparison returned, but the page could not display the report.');
+    }
+
+    if (pendingRun) {
+      pendingRun = false;
+      runComparison();
+    }
+  }
+
+  /* Form reading and presets ---------------------------------------------- */
+  function readRequest() {
+    let scopeMode = 'none', scopePattern = '';
+    if (dom.printable.checked) scopeMode = 'printable';
+    else if (dom.scope.value.length > 0) { scopeMode = 'within'; scopePattern = dom.scope.value; }
+    return {
+      old: dom.old.value, new: dom.new.value, directions: dom.directions.checked,
+      scopeMode, scopePattern
+    };
+  }
+  function syncScopeState() {
+    const printable = dom.printable.checked;
+    dom.scope.disabled = printable;
+    dom.scopeRow.classList.toggle('is-disabled', printable);
+    dom.scopeHelp.textContent = printable
+      ? 'Printable restricts only the extra scoped search to ASCII 0x20–0x7E. The global verdict is unchanged.'
+      : 'Adds a second search inside a declared domain. The global verdict is unchanged. Empty = no scoped search.';
+  }
+  function clearInvalidMarks() {
+    for (const field of [dom.old, dom.new, dom.scope]) field.removeAttribute('aria-invalid');
+  }
+  function queueOrRun(announcement) {
+    if (announcement) announce(announcement);
+    if (phase === 'ready') runComparison();
+    else if (phase === 'loading' || phase === 'busy') pendingRun = true;
+  }
+  function applyPreset(preset) {
+    dom.old.value = preset.old;
+    dom.new.value = preset.new;
+    dom.directions.checked = preset.directions;
+    dom.printable.checked = preset.printable;
+    dom.scope.value = preset.scope;
+    syncScopeState();
+    clearInvalidMarks();
+    const runState = phase === 'ready' ? 'Running the comparison.' : phase === 'loading' ? 'It will run when the engine is ready.' : phase === 'busy' ? 'It is queued after the current comparison.' : 'The engine is unavailable; retry loading first.';
+    announce('Loaded ' + (preset.name || 'example') + '. ' + runState);
+    queueOrRun('');
+  }
+  function buildExamples() {
+    dom.examples.replaceChildren(...EXAMPLES.map((ex) => h('button', {
+      class: 'example', type: 'button', dataset: { example: ex.id },
+      'aria-label': 'Run example: ' + ex.name + '. Old: ' + ex.old + '. New: ' + ex.new + '.',
+      onclick: () => applyPreset(ex)
+    },
+      h('span', { class: 'ex-name' }, h('span', { text: ex.name }), h('span', { class: 'ex-go', 'aria-hidden': 'true', text: 'RUN →' })),
+      h('span', { class: 'ex-code' }, h('span', { text: ex.old }), h('span', { class: 'arrow', 'aria-hidden': 'true', text: ' → ' }), h('span', { text: ex.new }))
+    )));
+  }
+
+  /* State views ------------------------------------------------------------ */
+  function sealMark(loading) {
+    const wrap = h('div', { class: 'seal' + (loading ? ' is-loading' : ''), 'aria-hidden': 'true' });
+    const template = document.getElementById('seal-template');
+    if (template) wrap.appendChild(template.content.cloneNode(true));
+    return wrap;
+  }
+  function resetReportDataset() {
+    dom.report.dataset.status = '';
+    dom.report.dataset.request = '0';
+  }
+  function renderLoadingReport() {
+    resetReportDataset();
+    dom.report.replaceChildren(h('div', { class: 'state-view loading-view' },
+      sealMark(true),
+      h('p', { class: 'eyebrow', text: 'In this tab' }),
+      h('h3', { text: 'Waking the witness engine.' }),
+      h('p', { text: 'Python and the embedded Witness source are loading into this page. The first load fetches the Pyodide runtime from jsDelivr; your patterns stay here.' }),
+      h('div', { class: 'loading-track', 'aria-hidden': 'true' }),
+      h('p', { class: 'loading-detail', id: 'loading-detail', text: stageLabel(stageName) })
+    ));
+    setReportBusy(false);
+  }
+  function renderAwaitingReport() {
+    resetReportDataset();
+    dom.report.replaceChildren(h('div', { class: 'state-view ready-view' },
+      sealMark(false),
+      h('p', { class: 'eyebrow', text: 'Ready for a comparison' }),
+      h('h3', { text: 'What will the change let through?' }),
+      h('p', { text: 'Press Compare to examine the two patterns above. The report will surface the shortest byte string only one side accepts, the search ledger, and any directions or scopes you asked for.' }),
+      h('ul', { class: 'awaiting-list' },
+        h('li', { text: 'Shortest witness, with hex' }),
+        h('li', { text: 'OLD_ONLY and NEW_ONLY outcomes' }),
+        h('li', { text: 'Explored product states and byte transitions' })
+      )
+    ));
+    setReportBusy(false);
+  }
+  function renderRuntimeError(error) {
+    resetReportDataset();
+    const name = (error && error.name) || 'RuntimeError';
+    const message = (error && error.message) || 'The Python engine failed to start.';
+    const timedOutRun = name === 'RunTimeout';
+    dom.reportTag.textContent = 'engine unavailable';
+    dom.report.replaceChildren(h('div', { class: 'result-view' },
+      h('div', { class: 'result-head' },
+        h('h3', { class: 'result-title' }, timedOutRun ? 'The search was stopped, ' : 'The engine could not ', h('em', { text: timedOutRun ? 'with no verdict.' : 'get started.' })),
+        h('p', { class: 'result-sub', text: timedOutRun
+          ? 'The page terminated its Python worker after the watchdog expired. No verdict was produced, and your patterns have not been sent anywhere.'
+          : 'No comparison ran. The page needs the Pyodide runtime from cdn.jsdelivr.net; your patterns have not been sent anywhere.' })
+      ),
+      h('div', { class: 'callout bad' },
+        h('div', { class: 'callout-label', text: name }),
+        h('p', { class: 'callout-message', text: message }),
+        h('p', { class: 'callout-hint', text: timedOutRun
+          ? 'Retry loading to start a fresh worker. A browser watchdog timeout is a page limit, not a Witness result.'
+          : 'Check that this network allows cdn.jsdelivr.net, then retry. The page gives up after 45 seconds rather than spinning forever.' })
+      ),
+      h('div', { class: 'state-actions' },
+        h('button', { class: 'secondary-btn', type: 'button', onclick: () => initRuntime(), text: 'Retry loading' }),
+        h('button', { class: 'secondary-btn', type: 'button', onclick: () => location.reload(), text: 'Reload page' })
+      )
+    ));
+    setReportBusy(false);
+  }
+  function renderPageError(title, hint, error) {
+    const name = (error && error.name) || 'PageError';
+    const message = (error && error.message) || String(error || 'Unknown page error');
+    resetReportDataset();
+    dom.reportTag.textContent = 'page error';
+    dom.report.replaceChildren(h('div', { class: 'result-view' },
+      h('div', { class: 'result-head' }, h('h3', { class: 'result-title', text: title }), h('p', { class: 'result-sub', text: hint })),
+      h('div', { class: 'callout bad' }, h('div', { class: 'callout-label', text: name }), h('p', { class: 'callout-message', text: message }))
+    ));
+    setReportBusy(false);
+  }
+
+  /* Result rendering ------------------------------------------------------- */
+  function outcomePill(status) {
+    return h('span', { class: 'outcome-pill', dataset: { outcome: status }, text: status });
+  }
+  function sideChip(acceptedBy) {
+    const first = acceptedBy === 'first';
+    return h('span', { class: 'side-chip' },
+      first ? 'OLD only' : 'NEW only',
+      h('span', { class: 'sr-only', text: first ? ' — accepted by OLD and rejected by NEW' : ' — accepted by NEW and rejected by OLD' })
+    );
+  }
+  function witnessCard(w, label) {
+    const witness = w || {};
+    return h('div', { class: 'witness-card' },
+      h('div', { class: 'witness-top' }, h('span', { class: 'witness-label', text: label }), sideChip(witness.accepted_by)),
+      h('p', { class: 'witness-repr', text: witness.repr || "b''" }),
+      h('div', { class: 'witness-hex-row' },
+        h('span', { class: 'hex-label', text: 'hex' }),
+        h('code', { class: 'witness-hex', text: hexSpaced(witness.hex) }),
+        h('span', { class: 'witness-length', text: bytesLabel(witness.length) })
+      )
+    );
+  }
+  function directionCard(title, desc, outcome) {
+    const out = outcome || {};
+    const card = h('div', { class: 'direction-card', dataset: { direction: title } },
+      h('div', { class: 'direction-head' }, h('span', { class: 'direction-name', text: title }), outcomePill(out.status || 'UNDECIDED')),
+      h('p', { class: 'direction-desc', text: desc })
+    );
+    if (out.status === 'FOUND') {
+      const w = out.witness || {};
+      card.append(h('p', { class: 'direction-bytes', text: w.repr || "b''" }),
+        h('p', { class: 'direction-meta', text: bytesLabel(w.length) + ' · hex ' + hexSpaced(w.hex) }));
+    } else if (out.status === 'NONE') {
+      card.append(h('p', { class: 'direction-empty' },
+        h('strong', { text: 'None exist.' }),
+        title === 'OLD_ONLY' ? 'No byte string is accepted by OLD and rejected by NEW.' : 'No byte string is accepted by NEW and rejected by OLD.'
+      ));
+    } else {
+      card.append(h('p', { class: 'direction-empty is-undecided' },
+        h('strong', { text: 'No claim.' }),
+        'Search undecided (' + (out.resource || 'resource limit') + ').'
+      ));
+    }
+    return card;
+  }
+  function directionsSection(dirs) {
+    if (!dirs) return null;
+    const section = h('section', { class: 'report-section', 'aria-label': 'Directional witnesses' },
+      h('div', { class: 'section-head' },
+        h('h4', { class: 'section-title', text: 'Both directions' }),
+        h('span', { class: 'section-note', text: 'pattern 1 = OLD · pattern 2 = NEW' })
+      ),
+      h('div', { class: 'direction-grid' },
+        directionCard('OLD_ONLY', 'OLD accepts · NEW rejects', dirs.first_only),
+        directionCard('NEW_ONLY', 'NEW accepts · OLD rejects', dirs.second_only)
+      )
+    );
+    if (Number(dirs.product_states) > 0 || Number(dirs.transitions_checked) > 0) {
+      section.append(h('p', { class: 'section-foot', text: 'Direction search explored ' + fmt(dirs.product_states) + ' product states and ' + fmt(dirs.transitions_checked) + ' byte transitions.' }));
+    }
+    return section;
+  }
+  function statsSection(stats) {
+    if (!stats) return null;
+    const cells = [
+      ['product_states', 'Product states', fmt(stats.product_states), true],
+      ['transitions_checked', 'Byte transitions', fmt(stats.transitions_checked), true],
+      ['dfa_states', 'DFA states · old / new', fmt(stats.dfa_states_first) + ' / ' + fmt(stats.dfa_states_second), false],
+      ['nfa_states', 'NFA states · old / new', fmt(stats.nfa_states_first) + ' / ' + fmt(stats.nfa_states_second), false]
+    ];
+    return h('section', { class: 'report-section', 'aria-label': 'Global search statistics' },
+      h('div', { class: 'section-head' }, h('h4', { class: 'section-title', text: 'Search ledger' }), h('span', { class: 'section-note', text: 'global search' })),
+      h('dl', { class: 'stats-grid' }, cells.map(([key, label, value, primary]) =>
+        h('div', { class: 'stat' + (primary ? ' is-primary' : '') },
+          h('dt', { class: 'stat-label', text: label }),
+          h('dd', { class: 'stat-value', dataset: { stat: key }, text: value })
+        )
+      ))
+    );
+  }
+  function scopeDirectionsBlock(scopedDirs) {
+    if (!scopedDirs) return null;
+    const box = h('div', { class: 'scope-directions' });
+    for (const [name, out] of [['OLD_ONLY', scopedDirs.first_only || {}], ['NEW_ONLY', scopedDirs.second_only || {}]]) {
+      if (out.status === 'FOUND') {
+        const w = out.witness || {};
+        box.append(h('div', { class: 'scope-direction' },
+          h('span', { class: 'scope-direction-name', text: 'Scoped ' + name }),
+          h('code', { text: w.repr || "b''" }),
+          h('span', { class: 'dim', text: '· ' + bytesLabel(w.length) })
+        ));
+      } else if (out.status === 'NONE') {
+        box.append(h('div', { class: 'scope-direction' },
+          h('span', { class: 'scope-direction-name', text: 'Scoped ' + name }),
+          h('span', { class: 'dim', text: 'none' })
+        ));
+      } else {
+        box.append(h('div', { class: 'scope-direction' },
+          h('span', { class: 'scope-direction-name', text: 'Scoped ' + name }),
+          h('span', { class: 'dim', text: 'undecided (' + (out.resource || 'resource limit') + ')' })
+        ));
+      }
+    }
+    return box;
+  }
+  function scopeSection(scope) {
+    if (!scope) return null;
+    const status = scope.status || 'UNDECIDED';
+    const card = h('div', { class: 'scope-card' },
+      h('div', { class: 'scope-head' },
+        h('span', { class: 'scope-kind', text: scope.kind === 'printable' ? 'PRINTABLE' : 'WITHIN' }),
+        scope.kind === 'printable'
+          ? h('span', { class: 'scope-domain', text: 'ASCII 0x20–0x7E' })
+          : h('span', { class: 'scope-domain' }, 'within ', h('code', { text: scope.pattern || '' })),
+        outcomePill(status)
+      )
+    );
+    if (status === 'EQUIVALENT') {
+      card.append(h('p', { class: 'scope-text', text: 'Globally equivalent, so there is no difference inside the scope.' }));
+    } else if (status === 'FOUND') {
+      const w = scope.witness || {};
+      card.append(
+        h('div', { class: 'scope-outcome' }, h('code', { class: 'scope-witness', text: w.repr || "b''" }), sideChip(w.accepted_by)),
+        h('p', { class: 'scope-meta', text: bytesLabel(w.length) + ' · hex ' + hexSpaced(w.hex) })
+      );
+    } else if (status === 'NONE') {
+      card.append(h('p', { class: 'scope-text', text: 'No distinguishing input exists inside this scope; the global difference is outside it.' }));
+    } else {
+      card.append(h('p', { class: 'scope-text', text: 'Scope search undecided (' + (scope.resource || 'resource limit') + '); no claim about inputs inside the scope.' }));
+    }
+    if (status !== 'EQUIVALENT' && (Number(scope.product_states) > 0 || Number(scope.transitions_checked) > 0)) {
+      const p = fmt(scope.product_states), t = fmt(scope.transitions_checked);
+      let text;
+      if (status === 'NONE') text = 'Scope search: exhausted ' + p + ' product states, ' + t + ' byte transitions.';
+      else if (status === 'FOUND') text = 'Scope search: ' + p + ' product states, ' + t + ' byte transitions.';
+      else text = 'Scope search: ' + p + ' product states, ' + t + ' byte transitions before the limit.';
+      card.append(h('p', { class: 'scope-stats', text }));
+    }
+    const scopedDirs = scopeDirectionsBlock(scope.directions);
+    if (scopedDirs) card.append(scopedDirs);
+    return h('section', { class: 'report-section', 'aria-label': 'Scoped search' },
+      h('div', { class: 'section-head' },
+        h('h4', { class: 'section-title', text: 'Inside the scope' }),
+        h('span', { class: 'section-note', text: 'global verdict unchanged' })
+      ),
+      card
+    );
+  }
+  function copyCommand(button, command) {
+    const label = button.querySelector('.copy-label') || button;
+    const restore = () => { if (button.isConnected) { button.classList.remove('copied'); label.textContent = 'Copy'; } };
+    const fallback = () => {
+      let ok = false;
+      try {
+        const area = document.createElement('textarea');
+        area.value = command;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed'; area.style.top = '0'; area.style.left = '-9999px';
+        document.body.appendChild(area);
+        area.select();
+        ok = document.execCommand('copy');
+        area.remove();
+      } catch (ignore) { ok = false; }
+      return ok;
+    };
+    const finish = (ok) => {
+      if (ok) {
+        button.classList.add('copied'); label.textContent = 'Copied';
+        announce('CLI command copied to clipboard.');
+        setTimeout(restore, 1700);
+      } else {
+        label.textContent = 'Select & copy';
+        announce('Copy was blocked by this browser. Select the command text and copy it manually.');
+        setTimeout(restore, 2400);
+      }
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(command).then(() => finish(true), () => finish(fallback()));
+    } else {
+      finish(fallback());
+    }
+  }
+  function commandBlock(command) {
+    if (!command) return null;
+    const copyButton = h('button', { class: 'copy-button', type: 'button', 'data-copy-command': 'true', 'aria-label': 'Copy equivalent CLI command', onclick: () => copyCommand(copyButton, command) },
+      h('span', { 'aria-hidden': 'true', text: '⧉' }), h('span', { class: 'copy-label', text: 'Copy' })
+    );
+    return h('div', { class: 'command-block' },
+      h('div', { class: 'command-head' },
+        h('span', { class: 'command-title', text: 'Equivalent CLI command · POSIX shell' }),
+        copyButton
+      ),
+      h('code', { class: 'command-code', id: 'cli-command', text: command })
+    );
+  }
+  function rawBlock(raw, exitCode) {
+    if (!raw) return null;
+    let pretty = raw;
+    try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch (ignore) {}
+    return h('details', { class: 'raw-block' },
+      h('summary', {},
+        h('span', { class: 'raw-summary-label', text: 'CLI JSON output' }),
+        h('span', { class: 'raw-meta', text: (exitCode === null || exitCode === undefined ? '' : 'exit ' + exitCode + ' · ') + 'stdout · pretty-printed' })
+      ),
+      h('pre', { class: 'raw-pre', text: pretty, tabindex: '0' })
+    );
+  }
+  function callout(label, message, hint, tone) {
+    return h('div', { class: 'callout ' + (tone || '') },
+      label ? h('div', { class: 'callout-label', text: label }) : null,
+      h('p', { class: 'callout-message', text: message }),
+      hint ? h('p', { class: 'callout-hint', text: hint }) : null
+    );
+  }
+  function resultHead(status, payload) {
+    const meta = h('div', { class: 'result-meta' });
+    if (payload.exitCode !== null && payload.exitCode !== undefined) meta.append(h('span', { class: 'exit', text: 'exit ' + payload.exitCode }), h('span', { class: 'meta-sep', text: '·' }), h('span', { text: 'witness.cli --json' }));
+    else meta.append(h('span', { text: 'witness.cli --json' }));
+    const badge = h('span', { class: 'status-badge', id: 'result-status', dataset: { status }, text: status });
+    const top = h('div', { class: 'result-top' }, badge, meta);
+    const head = h('div', { class: 'result-head' });
+    return { top, head };
+  }
+  function patternLocation(side) {
+    if (side === 'first') return 'OLD · pattern 1';
+    if (side === 'second') return 'NEW · pattern 2';
+    if (side === 'scope') return 'SCOPE · --within';
+    return 'Pattern';
+  }
+  function markInvalidField(side) {
+    if (side === 'first') dom.old.setAttribute('aria-invalid', 'true');
+    else if (side === 'second') dom.new.setAttribute('aria-invalid', 'true');
+    else if (side === 'scope') dom.scope.setAttribute('aria-invalid', 'true');
+  }
+
+  function renderResult(rawResult, elapsedMs) {
+    clearInvalidMarks();
+    const normalized = normalizeResult(rawResult);
+    const payload = normalized.payload;
+    const status = String(payload.status || 'INTERNAL_ERROR');
+    const withMeta = Object.assign({}, payload, { exitCode: normalized.exitCode });
+
+    dom.report.dataset.status = status;
+    dom.report.dataset.request = String(requestId);
+    dom.reportTag.textContent = (status === 'INTERNAL_ERROR' ? 'internal error' : status.toLowerCase()) + ' · ' + formatElapsed(elapsedMs);
+
+    const view = h('div', { class: 'result-view' });
+    const header = resultHead(status, withMeta);
+    view.append(header.top);
+
+    if (status === 'DIFFERENT') {
+      header.head.append(
+        h('h3', { class: 'result-title' }, 'One input ', h('em', { text: 'separates them.' })),
+        h('p', { class: 'result-sub', text: 'This is the shortest byte string accepted by exactly one of the two patterns. It is the global witness; any scope answer appears separately below.' })
+      );
+      view.append(header.head, witnessCard(payload.witness, 'Shortest witness'));
+      appendChildren(view, [directionsSection(payload.directions), statsSection(payload.stats), scopeSection(payload.scope)]);
+    } else if (status === 'EQUIVALENT') {
+      header.head.append(
+        h('h3', { class: 'result-title' }, 'Same language. ', h('em', { text: 'No witness exists.' })),
+        h('p', { class: 'result-sub', text: 'Every byte string is accepted by both patterns or rejected by both, up to Witness’s deterministic budgets. This is a proof about the two patterns, not a sample of inputs.' })
+      );
+      view.append(header.head, h('div', { class: 'equiv-card' },
+        h('div', { class: 'equiv-symbol', 'aria-hidden': 'true', text: '≡' }),
+        h('div', { class: 'equiv-copy' }, h('strong', { text: 'OLD and NEW accept the same set of byte strings.' }), h('span', { text: 'The product search was exhausted with no distinguishing input.' }))
+      ));
+      appendChildren(view, [directionsSection(payload.directions), statsSection(payload.stats), scopeSection(payload.scope)]);
+    } else if (status === 'UNDECIDED') {
+      header.head.append(
+        h('h3', { class: 'result-title' }, 'No verdict. ', h('em', { text: 'A budget ran out.' })),
+        h('p', { class: 'result-sub', text: 'Witness stopped at a declared deterministic limit before it could prove or refute equivalence. No equivalence claim is made.' })
+      );
+      view.append(header.head, callout(
+        payload.resource ? 'Resource · ' + payload.resource : 'Resource limit',
+        payload.message || 'A deterministic budget was reached before a verdict.',
+        'UNDECIDED is a refusal to guess, not a result about your validator. The raw JSON below is the embedded CLI output.',
+        'cool'
+      ));
+    } else if (status === 'INVALID' || status === 'UNSUPPORTED') {
+      header.head.append(
+        h('h3', { class: 'result-title' }, 'Pattern rejected ', h('em', { text: 'before comparison.' })),
+        h('p', { class: 'result-sub', text: 'Witness accepts a closed, full-match byte-regex fragment. It reports malformed or unsupported syntax instead of guessing at a meaning.' })
+      );
+      markInvalidField(payload.side);
+      const location = patternLocation(payload.side) + (payload.column !== null && payload.column !== undefined ? ' · column ' + payload.column : '');
+      view.append(header.head, callout(
+        location,
+        payload.message || 'The pattern was rejected.',
+        'Check the pattern against the supported fragment, or escape a literal byte that is syntax. An empty pattern is valid and matches only the empty string.',
+        'bad'
+      ));
+    } else {
+      header.head.append(
+        h('h3', { class: 'result-title' }, 'The engine hit ', h('em', { text: 'an internal error.' })),
+        h('p', { class: 'result-sub', text: 'No verdict was produced. This is an engine or page failure, not a statement about the patterns.' })
+      );
+      view.append(header.head, callout(
+        payload.exception || 'Internal error',
+        payload.message || 'The embedded engine reported an internal error without a message.',
+        'Try Compare again. If it repeats, reload the page; the raw CLI output, when present, is below.',
+        'bad'
+      ));
+    }
+
+    appendChildren(view, [commandBlock(normalized.command), rawBlock(normalized.raw, normalized.exitCode)]);
+    view.append(h('div', { class: 'result-foot' },
+      h('span', { text: 'Computed in this tab in ' + formatElapsed(elapsedMs) }),
+      h('span', { text: 'Patterns never left this page' })
+    ));
+
+    dom.report.replaceChildren(view);
+    setReportBusy(false);
+
+    if (window.matchMedia('(max-width: 980px)').matches) {
+      try { dom.reportPanel.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } catch (ignore) {}
+    }
+  }
+
+  function announceResult(payload) {
+    const status = String(payload.status || 'UNKNOWN');
+    let text = 'Comparison result: ' + status + '.';
+    if (status === 'DIFFERENT' && payload.witness) {
+      const w = payload.witness;
+      text += ' Shortest witness ' + (w.repr || "b''") + ', ' + bytesLabel(w.length) + ', accepted by ' + (w.accepted_by === 'first' ? 'OLD' : 'NEW') + ' only.';
+    } else if (status === 'EQUIVALENT') {
+      text += ' No byte string is accepted by exactly one of the patterns.';
+    } else if (status === 'UNDECIDED') {
+      text += ' No equivalence claim is made. ' + (payload.message || '');
+    } else if (status === 'INVALID' || status === 'UNSUPPORTED') {
+      text += ' ' + (payload.message || 'The pattern was rejected.');
+    } else if (status === 'INTERNAL_ERROR') {
+      text += ' ' + (payload.message || 'The engine reported an internal error.');
+    }
+    if (payload.scope) text += ' Scoped search: ' + payload.scope.status + '.';
+    if (payload.directions) {
+      const d = payload.directions;
+      const describe = (label, out) => out.status === 'FOUND' ? label + ' ' + (out.witness ? out.witness.repr : 'found') : label + ' ' + out.status;
+      text += ' ' + describe('OLD_ONLY', d.first_only || {}) + '; ' + describe('NEW_ONLY', d.second_only || {}) + '.';
+    }
+    announce(text);
+  }
+
+  /* Boot ------------------------------------------------------------------- */
+  function bootFailed(error) {
+    const message = (error && error.message) || String(error || 'Unknown page error');
+    try {
+      phase = 'error';
+      clearLoadTimers();
+      clearRunTimer();
+      generation += 1;
+      cleanupWorker();
+      if (dom.runtimeStatus) {
+        dom.runtimeStatus.dataset.state = 'error';
+        dom.runtimeStatusText.textContent = 'Engine unavailable';
+        dom.runtimeRetry.hidden = true;
+      }
+      if (dom.compareButton) { dom.compareButton.disabled = true; dom.compareLabel.textContent = 'Compare'; }
+      if (dom.reportTag) dom.reportTag.textContent = 'page error';
+      if (dom.report) {
+        dom.report.replaceChildren(h('div', { class: 'result-view' },
+          h('div', { class: 'result-head' },
+            h('h3', { class: 'result-title', text: 'The playground could not start.' }),
+            h('p', { class: 'result-sub', text: 'A script error stopped the page before the comparison engine loaded.' })
+          ),
+          h('div', { class: 'callout bad' },
+            h('div', { class: 'callout-label', text: 'PageError' }),
+            h('p', { class: 'callout-message', text: message }),
+            h('p', { class: 'callout-hint', text: 'Reload the page to try again.' })
+          ),
+          h('div', { class: 'state-actions' }, h('button', { class: 'secondary-btn', type: 'button', onclick: () => location.reload(), text: 'Reload page' }))
+        ));
+      }
+    } catch (secondary) {
+      if (dom.report) dom.report.textContent = 'The playground could not start: ' + message;
+    }
+    console.error('Witness playground boot failure:', error);
+  }
+
+  function bindEvents() {
+    dom.form.addEventListener('submit', (event) => { event.preventDefault(); runComparison(); });
+    for (const field of [dom.old, dom.new, dom.scope]) {
+      field.addEventListener('input', () => {
+        field.removeAttribute('aria-invalid');
+        if (field === dom.scope) dom.scopeRow.classList.toggle('is-disabled', dom.printable.checked);
+      });
+    }
+    dom.printable.addEventListener('change', () => { syncScopeState(); dom.scope.removeAttribute('aria-invalid'); });
+    dom.runtimeRetry.addEventListener('click', () => initRuntime());
+    dom.printableDemo.addEventListener('click', () => applyPreset(Object.assign({ name: 'Printable example' }, PRINTABLE_DEMO)));
+    document.addEventListener('keydown', (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter' || event.repeat) return;
+      event.preventDefault();
+      runComparison();
+    });
+  }
+
+  function fillBuildNote() {
+    if (!build || !build.sourceSha256) return;
+    dom.buildNote.textContent = 'Embedded witness source ' + String(build.sourceSha256).slice(0, 12) + ' · ' + build.sourceModules + ' Python modules · Pyodide ' + build.pyodideVersion;
+    dom.buildNote.title = 'SHA-256 ' + build.sourceSha256 + ' over the embedded witness/*.py snapshot';
+  }
+
+  function boot() {
+    try {
+      sources = JSON.parse($('witness-sources').textContent);
+      runner = JSON.parse($('witness-runner').textContent);
+      build = JSON.parse($('witness-build').textContent);
+    } catch (err) {
+      bootFailed(err);
+      return;
+    }
+    buildExamples();
+    bindEvents();
+    fillBuildNote();
+    syncScopeState();
+    updateCompareButton();
+    window.addEventListener('error', (event) => {
+      if (phase === 'loading' || phase === 'busy') {
+        failRuntime({ name: (event.error && event.error.name) || 'PageError', message: (event.error && event.error.message) || event.message || 'An unexpected script error occurred.' });
+      }
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      if (phase === 'loading' || phase === 'busy') {
+        const reason = event.reason || {};
+        failRuntime({ name: reason.name || 'UnhandledRejection', message: reason.message || String(reason) || 'An unexpected promise rejection occurred.' });
+      }
+    });
+    initRuntime();
+  }
+
+  try { boot(); } catch (error) { bootFailed(error); }
+})();
+</script>
+</body>
+</html>

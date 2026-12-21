@@ -130,7 +130,7 @@ narrowing, the contract exits 0 and both generated tests pass.
   web form's or API's actual validation rules or infer which inputs reach
   the validator. A wrong scope gives a precise answer to the wrong question.
 - This is a Python-bytes, full-match, closed-fragment analysis. A production
-  framework regex using anchors, shorthand classes, flags, lookaround or
+framework regex using word boundaries, mid-pattern anchors, flags, lookaround or
   Unicode must be translated or simplified into the documented fragment;
   that translation must preserve the semantics you care about.
 - A report shows the two changes; it does not know intent. A reviewer or

@@ -12,16 +12,20 @@ Accepted:
 - ASCII printable literals and the documented escapes;
 - `.` (every byte, including newline), character classes with ranges and
   negation, plain and `(?:...)` groups;
+- outer start/end anchors `^`, `\A`, `$`, `\Z` (zero-width because matching is
+  already full-match);
+- ASCII byte-class shorthands `\d`, `\w`, `\s` and their complements, outside
+  or inside a class;
 - concatenation, alternation, `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`;
 - full-match only.
 
 Rejected, never silently redefined:
 
-- anchors `^`, `$`, `\A`, `\Z`, `\b`, `\B`;
+- anchors anywhere other than the outer start/end (including inside groups);
+- word boundaries `\b`, `\B`;
 - backreferences and octal escapes;
 - lookahead, lookbehind, atomic groups, conditionals, named groups;
 - inline flags and free-spacing/comments;
-- shorthand classes `\d`, `\w`, `\s`, `\D`, `\W`, `\S`;
 - Unicode properties/classes and raw non-ASCII pattern characters;
 - lazy (`*?`) and possessive (`*+`) quantifiers, stacked quantifiers;
 - POSIX bracket forms, intersection, nested classes.

@@ -41,7 +41,7 @@ auditable, dependency-free Python CLI that packages these reports together.
   Replicant and Rexact already provide both-direction information, and a
   library can compose intersection with a scope. `--within` is a modest
   usability differentiator, not a new theory.
-- Support for anchors, shorthand classes, flags, lookaround, backreferences
+- Support for word boundaries, flags, lookaround, backreferences
   or Unicode syntax; those are explicitly rejected.
 - That Witness semantics equal JavaScript, .NET, Java or PCRE engines. The
   reference is Python 3.12 bytes `re.fullmatch(..., re.DOTALL)` for the

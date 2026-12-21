@@ -1,0 +1,20 @@
+{
+  "validator": {
+    "name": "username"
+  },
+  "old": {
+    "pattern": "[a-z]{2,5}",
+    "validator": "examples.username_validator:old_validate"
+  },
+  "new": {
+    "pattern": "[a-z]{3,6}",
+    "validator": "examples.username_validator:new_validate"
+  },
+  "domain": {
+    "pattern": "[a-z]{2,6}"
+  },
+  "policy": {
+    "allow_widening": true,
+    "allow_narrowing": true
+  }
+}

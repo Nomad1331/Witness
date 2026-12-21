@@ -9,6 +9,32 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.6.0] — 2026-12-21
+
+### Added
+
+- **Real-world byte-regex syntax.** ASCII byte-class shorthands `\d`, `\w`, `\s`
+  and their complements are accepted outside and inside character classes,
+  with Python bytes-regex semantics. A single outer `^`/`\A` start anchor or
+  `$`/`\Z` end anchor is accepted as zero-width; anchors elsewhere and word
+  boundaries remain typed `UNSUPPORTED` errors. Parser, membership and
+  differential oracles cover the expanded fragment.
+- **Reusable GitHub Action** (`action.yml`) plus an example pull-request
+  workflow: a consumer can gate a validator migration with a checked-in
+  Witness contract.
+- **Browser playground** under `docs/playground/` using Pyodide; runs the
+  standard-library package entirely client-side with no backend.
+
+### Changed
+
+- Contract conformance probe filtering and expected membership now use
+  Witness's own byte-NFA simulation instead of Python `re`. The checker is
+  therefore not exposed to Python backtracking on hostile probes and shares
+  the exact semantics of the formal engine.
+- The claims checker's documented metrics remain 141 tests / 27 recorded
+  mutants; the added parser and checker coverage is integrated into the
+  existing default test suite.
+
 ## [1.5.4] — 2026-12-21
 
 ### Changed
@@ -187,6 +213,7 @@ mutation results, CI and clean-clone checks), see
 - Membership replay validation, Python-`re` differential oracles,
   randomized/fuzz tests, CLI subprocess contract and guided demo.
 
+[1.6.0]: https://github.com/Nomad1331/witness/releases/tag/v1.6.0
 [1.5.4]: https://github.com/Nomad1331/witness/releases/tag/v1.5.4
 [1.5.3]: https://github.com/Nomad1331/witness/releases/tag/v1.5.3
 [1.5.2]: https://github.com/Nomad1331/witness/releases/tag/v1.5.2

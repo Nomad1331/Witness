@@ -16,6 +16,8 @@ Code Olympics Winter Championship 2026 — Precision lane.
 
 *33-second animated terminal demo, rendered from real CLI output by `tools/make_demo_gif.py` (Pillow is needed only to regenerate the GIF).*
 
+**Try it in your browser:** [Witness playground](https://nomad1331.github.io/Witness/playground/) runs the real package client-side via Pyodide, with no backend or install. A [reusable GitHub Action](#use-as-a-github-action) is also included.
+
 ## Read this in layers
 
 | Layer | Question | Start here |
@@ -226,6 +228,22 @@ A proven `BLOCKED` takes precedence over an unresolved other direction. `UNDECID
 is never reported as `PASS`. `--json` carries the contract fields, both directional
 outcomes, violations, `execution_checks` and `conformance`.
 
+### Use as a GitHub Action
+
+The composite action runs the same contract gate in a pull request. Add a contract
+to the repository you want to protect, then:
+
+```yaml
+- uses: Nomad1331/witness@v1.6.0
+  with:
+    contract: contracts/username-migration.json
+    emit-test: tests/test_username_migration.py
+```
+
+Action files: [`action.yml`](action.yml) and a complete example workflow at
+[`examples/witness-gate.yml`](examples/witness-gate.yml). The action needs only
+Python; the contract path is relative to the consuming repository's workspace.
+
 ### Generated policy-conformance tests
 
 `--emit-test PATH` atomically writes a Python `unittest` module (also runnable under
@@ -274,7 +292,7 @@ declared patterns on **up to 512 deterministic, domain-filtered probes**:
 - **one-at-a-time single-character substitutions** from canonical accepted samples,
   so every relevant alphabet symbol appears in at least one accepted probe.
 
-Eligible probes are filtered by the declared domain before the 512 cap is applied.
+Eligible probes are filtered by Witness’s own byte-NFA matcher over the declared domain before the 512 cap is applied; conformance checks use the same deterministic NFA simulation rather than Python `re`, so a checker cannot trigger Python backtracking on hostile probes.
 JSON reports `probes_checked`, `positive_probes` (accepted by a declared pattern) and
 `status`: `NO_DIVERGENCE_OBSERVED`, `DIVERGENCE` or `NO_ELIGIBLE_PROBES` when the domain
 admits none of the generated probes. A clean sample prints **“no divergence observed …
@@ -323,11 +341,12 @@ an adoption or production-incident claim.
 The fragment is deliberately closed. Normative contract: [`docs/SPEC.md`](docs/SPEC.md).
 
 - **Alphabet:** all 256 bytes, 0x00–0xFF. Patterns are ASCII text; arbitrary bytes use `\xHH`.
-- **Matching:** full-match only. Anchors are rejected; `\^`/`\$` match literal bytes.
+- **Matching:** full-match only. A single outer `^`/`\A` at the start or `$`/`\Z` at the end is accepted as a zero-width anchor; any other anchor position is rejected. `\^`/`\$` match literal bytes.
 - **Atoms:** printable literals, `.` (matches every byte including newline), character classes with ranges/negation/escapes, groups `(...)` and `(?:...)`.
+- **Byte-class shorthands:** `\d`/`\D` = `[0-9]` and its complement, `\w`/`\W` = `[A-Za-z0-9_]` and its complement, `\s`/`\S` = `[ \t\n\r\f\v]` and its complement. They follow Python bytes-regex ASCII semantics and work outside or inside classes.
 - **Operators:** concatenation, `|`, `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`.
 - **Escapes:** `\n \r \t \f \v`, `\xHH`, and `\` before ASCII punctuation.
-- **Rejected, never silently reinterpreted:** anchors, backreferences, lookaround, named/atomic groups, inline flags, shorthand classes (`\d`, `\w`, `\s`), Unicode properties, octal escapes, lazy/possessive quantifiers, raw non-ASCII pattern characters.
+- **Rejected, never silently reinterpreted:** non-outer anchors, word boundaries `\b`/`\B`, backreferences, lookaround, named/atomic groups, inline flags, Unicode properties, octal escapes, lazy/possessive quantifiers, raw non-ASCII pattern characters.
 
 For every accepted pattern and input, target semantics are Python bytes
 `re.fullmatch(pattern, data, re.DOTALL)`. Differential tests check agreement.
@@ -465,7 +484,7 @@ Claims and evidence: [`docs/CLAIMS.md`](docs/CLAIMS.md) and
 
 ## Limits and non-claims
 
-- **Closed fragment only.** Not a Python/PCRE-compatible engine; full-match only; no anchors, lookaround, backreferences, flags or Unicode-syntax classes. Unsupported syntax is rejected rather than guessed.
+- **Closed fragment only.** Not a Python/PCRE-compatible engine; full-match only. It accepts outer anchors and ASCII byte-class shorthands, but not word boundaries, lookaround, backreferences, flags or Unicode-syntax classes. Unsupported syntax is rejected rather than guessed.
 - **`UNDECIDED` is normal.** Hard regular instances can exceed default caps. Raising caps can cost much more time/memory; the tool still stops at the new cap. No cap exhaustion becomes `EQUIVALENT`.
 - **No mechanised proof.** `EQUIVALENT` is proven by exhaustive reachable-product search under the implementation and declared budgets, supported by independent oracles, replay and mutation tests — not Coq/Lean verification.
 - **Scopes are supplied, not discovered.** `--within` is only as accurate as the scope regex; Witness does not infer a form's or API's actual constraints.
