@@ -2,6 +2,10 @@
 
 **A migration safety report for regex validators.**
 
+[▶ Live playground](https://nomad1331.github.io/Witness/playground/) · [Watch the 39-second demo](docs/demo.mp4) · [GitHub Action](action.yml)
+
+**New syntax:** `--from-python OLD_PY:FUNC NEW_PY:FUNC` extracts the literal regex from two Python validators; inline `(?i)` / `(?s)` flags are supported.
+
 Witness compares an old validator regex with a new one and tells you what changed:
 the inputs the new version **newly accepts** (accidental widening), the inputs it
 **newly rejects** (accidental narrowing), or a proof that the two accept exactly

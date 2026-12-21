@@ -100,8 +100,6 @@ class ParserShapeTests(unittest.TestCase):
             "(?P<x>a)",
             "(?>a)",
             "(?#x)",
-            "(?i)a",
-            "(?i:a)",
         ):
             with self.subTest(pattern=pattern):
                 _raises_unsupported(self, pattern)

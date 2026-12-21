@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import random
 import unittest
 
@@ -9,6 +10,12 @@ from witness.limits import Limits
 from witness.parser import parse
 
 
+def _iterations(full: int, smoke: int) -> int:
+    """Default runs keep a deterministic smoke slice; opt in to the full loop."""
+
+    return full if os.environ.get("WITNESS_FULL_FUZZ") == "1" else smoke
+
+
 class MalformedInputFuzzTests(unittest.TestCase):
     def test_random_ascii_noise_never_escapes_the_error_contract(self):
         rng = random.Random(1301)
@@ -16,7 +23,7 @@ class MalformedInputFuzzTests(unittest.TestCase):
         accepted = 0
         rejected = 0
         resource = 0
-        for _ in range(3000):
+        for _ in range(_iterations(3000, 250)):
             text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 41)))
             try:
                 node = parse(text)
@@ -48,7 +55,7 @@ class MalformedInputFuzzTests(unittest.TestCase):
         )
         noise = "[]{}()|*+?\\.-^$0129az\x00"
         outcomes = {"accepted": 0, "rejected": 0}
-        for _ in range(1500):
+        for _ in range(_iterations(1500, 125)):
             text = rng.choice(seeds)
             operation = rng.randrange(3)
             position = rng.randrange(0, len(text) + 1)

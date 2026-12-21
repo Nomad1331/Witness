@@ -15,6 +15,11 @@ _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _ATOMS_END = frozenset("|)")
 _SAFE_MAX_GROUP_DEPTH = 128
 _SAFE_MAX_REPEAT_DIGITS = 18
+_ASCII_UPPER_MASK = sum(1 << byte for byte in range(0x41, 0x5B))
+_ASCII_LOWER_MASK = sum(1 << byte for byte in range(0x61, 0x7B))
+_NEWLINE_BIT = 1 << 0x0A
+_SUPPORTED_INLINE_FLAGS = frozenset("is")
+_PYTHON_FLAG_LETTERS = frozenset("aiLmsux")
 
 # Python's bytes-regex shorthands are ASCII byte sets.  Keeping the masks here
 # makes them ordinary 256-bit CharSet atoms in the same automaton engine.
@@ -34,6 +39,14 @@ _SHORTHAND_MASKS = {
     "s": _SPACE_MASK,
     "S": ALL_BYTES ^ _SPACE_MASK,
 }
+
+
+def _fold_ascii(mask: int) -> int:
+    """Close a byte set under Python's bytes IGNORECASE A-Z/a-z folding."""
+
+    upper = mask & _ASCII_UPPER_MASK
+    lower = mask & _ASCII_LOWER_MASK
+    return mask | (upper << 32) | (lower >> 32)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,8 +109,16 @@ class Parser:
         # ResourceLimit into an uncaught RecursionError or ValueError.
         self.max_group_depth = min(limits.max_group_depth, _SAFE_MAX_GROUP_DEPTH)
         self.max_repeat_digits = min(limits.max_repeat_digits, _SAFE_MAX_REPEAT_DIGITS)
+        # Python's bytes regexes are ASCII-case-folded by `i`; the comparison
+        # oracle always compiles with re.DOTALL, so `s` starts enabled and a
+        # scoped `-s` is the only way to make dot exclude LF.
+        self.ignorecase = False
+        self.dotall = True
+        self._body_start = 0
 
     def parse(self) -> Node:
+        self._parse_global_inline_flags()
+        self._body_start = self.pos
         node = self._parse_alternation(0)
         if self.pos != self.length:
             char = self.text[self.pos]
@@ -107,6 +128,106 @@ class Parser:
                 code="INVALID",
             )
         return node
+
+    def _starts_inline_flag(self, pos: int) -> bool:
+        if not self.text.startswith("(?", pos) or pos + 2 >= self.length:
+            return False
+        first = self.text[pos + 2]
+        return first == "-" or first in _PYTHON_FLAG_LETTERS
+
+    def _scan_inline_flags(
+        self, opening: int
+    ) -> tuple[frozenset[str], frozenset[str], bool, str, int]:
+        """Scan `(?flags[ -flags]` up to its `:` or `)` terminator."""
+
+        index = opening + 2
+        enabled: set[str] = set()
+        disabled: set[str] = set()
+        saw_minus = False
+        after_minus = False
+        while index < self.length:
+            char = self.text[index]
+            if char == "-":
+                if saw_minus:
+                    raise PatternError(
+                        "an inline flag spec may contain at most one '-'",
+                        column=index + 1,
+                        code="INVALID",
+                    )
+                saw_minus = True
+                index += 1
+                continue
+            if char in _PYTHON_FLAG_LETTERS:
+                if char not in _SUPPORTED_INLINE_FLAGS:
+                    raise PatternError(
+                        f"inline flag {char!r} is outside the supported fragment; only 'i' and 's' are supported",
+                        column=index + 1,
+                        code="UNSUPPORTED",
+                    )
+                if saw_minus:
+                    disabled.add(char)
+                    after_minus = True
+                else:
+                    enabled.add(char)
+                index += 1
+                continue
+            if char in (":", ")"):
+                break
+            raise PatternError(
+                f"unknown inline flag character {char!r}",
+                column=index + 1,
+                code="INVALID",
+            )
+        else:
+            raise PatternError(
+                "unclosed inline flag group; expected ':' or ')'",
+                column=self.length + 1,
+                code="INVALID",
+            )
+        if saw_minus and not after_minus:
+            raise PatternError(
+                "expected at least one flag after '-' in the inline flag spec",
+                column=index + 1,
+                code="INVALID",
+            )
+        overlap = enabled & disabled
+        if overlap:
+            flag = sorted(overlap)[0]
+            raise PatternError(
+                f"inline flag {flag!r} is both enabled and disabled",
+                column=index + 1,
+                code="INVALID",
+            )
+        return frozenset(enabled), frozenset(disabled), saw_minus, self.text[index], index
+
+    def _flags_after(self, enabled: frozenset[str], disabled: frozenset[str]) -> tuple[bool, bool]:
+        ignorecase = self.ignorecase
+        dotall = self.dotall
+        if "i" in enabled:
+            ignorecase = True
+        if "i" in disabled:
+            ignorecase = False
+        if "s" in enabled:
+            dotall = True
+        if "s" in disabled:
+            dotall = False
+        return ignorecase, dotall
+
+    def _parse_global_inline_flags(self) -> None:
+        """Consume leading `(?i)`-style global flags; Python allows repeats."""
+
+        while self._starts_inline_flag(self.pos):
+            enabled, disabled, saw_minus, terminator, end = self._scan_inline_flags(self.pos)
+            if terminator == ":":
+                return
+            if saw_minus:
+                raise PatternError(
+                    "negated inline flags must be scoped with '(?-flags:...)'; a leading '(?...)' global flag cannot contain '-'",
+                    column=self.pos + 2,
+                    code="INVALID",
+                )
+            self.ignorecase, self.dotall = self._flags_after(enabled, disabled)
+            self.pos = end + 1
 
     def _peek(self) -> str | None:
         return self.text[self.pos] if self.pos < self.length else None
@@ -217,9 +338,22 @@ class Parser:
         if char == "(":
             opening = self.pos
             self.pos += 1
+            enabled: frozenset[str] = frozenset()
+            disabled: frozenset[str] = frozenset()
+            flag_group = False
             if self._peek() == "?":
                 if self.text.startswith("?:", self.pos):
                     self.pos += 2
+                elif self._starts_inline_flag(opening):
+                    enabled, disabled, _, terminator, end = self._scan_inline_flags(opening)
+                    if terminator != ":":
+                        raise PatternError(
+                            "global inline flags are only accepted at the start of the expression; use '(?flags:...)' for a scoped group",
+                            column=self.pos + 1,
+                            code="UNSUPPORTED",
+                        )
+                    flag_group = True
+                    self.pos = end + 1
                 else:
                     raise PatternError(
                         "lookaround, named, atomic, flag, and comment groups are outside the supported fragment",
@@ -232,31 +366,38 @@ class Parser:
                     f"group nesting exceeds the depth budget ({self.max_group_depth})",
                     resource="group_depth",
                 )
-            node = self._parse_alternation(depth)
-            if self._peek() != ")":
-                raise PatternError(
-                    f"unclosed group (opened at column {opening + 1})",
-                    column=self.pos + 1,
-                    code="INVALID",
-                )
-            self.pos += 1
-            return node
+            old_ignorecase, old_dotall = self.ignorecase, self.dotall
+            if flag_group:
+                self.ignorecase, self.dotall = self._flags_after(enabled, disabled)
+            try:
+                node = self._parse_alternation(depth)
+                if self._peek() != ")":
+                    raise PatternError(
+                        f"unclosed group (opened at column {opening + 1})",
+                        column=self.pos + 1,
+                        code="INVALID",
+                    )
+                self.pos += 1
+                return node
+            finally:
+                self.ignorecase, self.dotall = old_ignorecase, old_dotall
         if char == "[":
             return self._parse_class()
         if char == ".":
             self.pos += 1
-            return CharSet(ALL_BYTES)
+            return CharSet(ALL_BYTES if self.dotall else ALL_BYTES ^ _NEWLINE_BIT)
         if char == "\\":
-            if depth == 0 and self.pos == 0 and self.text.startswith("\\A", self.pos):
+            if depth == 0 and self.pos == self._body_start and self.text.startswith("\\A", self.pos):
                 self.pos += 2
                 self._reject_quantified_anchor()
                 return Empty()
             if depth == 0 and self.pos + 2 == self.length and self.text.startswith("\\Z", self.pos):
                 self.pos += 2
                 return Empty()
-            return CharSet(self._parse_escape_mask())
+            mask = self._parse_escape_mask()
+            return CharSet(_fold_ascii(mask) if self.ignorecase else mask)
         if char in ("^", "$"):
-            at_start = depth == 0 and self.pos == 0
+            at_start = depth == 0 and self.pos == self._body_start
             at_end = depth == 0 and self.pos == self.length - 1
             if (char == "^" and at_start) or (char == "$" and at_end):
                 self.pos += 1
@@ -280,7 +421,8 @@ class Parser:
                 code="INVALID",
             )
         self.pos += 1
-        return CharSet(1 << ord(char))
+        mask = 1 << ord(char)
+        return CharSet(_fold_ascii(mask) if self.ignorecase else mask)
 
     def _reject_quantified_anchor(self) -> None:
         if self._peek() in ("*", "+", "?", "{"):
@@ -390,6 +532,8 @@ class Parser:
                 mask |= ((1 << (second - first + 1)) - 1) << first
             else:
                 mask |= 1 << first
+        if self.ignorecase:
+            mask = _fold_ascii(mask)
         if negate:
             mask = ALL_BYTES ^ mask
         return CharSet(mask)

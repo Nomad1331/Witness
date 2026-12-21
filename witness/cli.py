@@ -8,6 +8,7 @@ import json
 import sys
 
 from . import __version__
+from .ast_extract import ExtractionError, extract_regex
 from .automata import (
     Comparison,
     DirectionOutcome,
@@ -37,6 +38,20 @@ Use --printable or --within PATTERN to also search for a distinguishing input
 inside a practical scope. The default global witness is unchanged.
 Use --directions to report the shortest OLD_ONLY and NEW_ONLY witnesses
 (pattern 1 is old, pattern 2 is new) in addition to the usual result.
+Use --from-python OLD_PY:FUNC NEW_PY:FUNC instead of two pattern operands to
+extract one literal regex per top-level function (read-only ast; no import or
+execution). The function must make exactly one direct call to re.compile,
+re.fullmatch or re.match with a string/bytes literal pattern. re.DOTALL and
+re.ASCII are supported; other or dynamic flags and branching/multiple calls
+exit 2 with a typed error. Inline (?i)/(?s) groups in the literal are passed
+to the Witness parser. Without re.DOTALL a Python '.' excludes newline, so
+extracted pattern dots use [^\\n] (except inside inline (?s) regions); with
+re.ASCII shorthand classes keep their byte semantics. --within and
+--printable still scope witnesses.
+--allow-narrowing and/or --allow-widening switch to migration-contract
+policy mode: --within/--printable becomes the contract domain, allowed
+differences are PASS (exit 0), disallowed differences are BLOCKED (exit 1),
+and JSON output uses the contract "decision" schema.
 
 Options may appear before or after the patterns. Patterns that begin with '-'
 are accepted; if a pattern is an option name or assignment (--json, --help,
@@ -67,8 +82,18 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--help", action="help", help="show this help and exit")
-    parser.add_argument("first", metavar="PATTERN1", help="first regex in the supported fragment")
-    parser.add_argument("second", metavar="PATTERN2", help="second regex in the supported fragment")
+    parser.add_argument(
+        "first", metavar="PATTERN1", nargs="?", help="first regex in the supported fragment"
+    )
+    parser.add_argument(
+        "second", metavar="PATTERN2", nargs="?", help="second regex in the supported fragment"
+    )
+    parser.add_argument(
+        "--from-python",
+        nargs=2,
+        metavar=("OLD_PY:FUNC", "NEW_PY:FUNC"),
+        help="extract one literal regex from each PATH:FUNCTION instead of positional patterns",
+    )
     parser.add_argument("--json", action="store_true", help="emit one JSON result on stdout")
     parser.add_argument(
         "--directions",
@@ -85,6 +110,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--within",
         metavar="PATTERN",
         help="also look for the shortest witness accepted by this scope pattern (same fragment)",
+    )
+    parser.add_argument(
+        "--allow-narrowing",
+        action="store_true",
+        help="policy mode: accept old-only witnesses (removed valid inputs) as PASS",
+    )
+    parser.add_argument(
+        "--allow-widening",
+        action="store_true",
+        help="policy mode: accept new-only witnesses (newly accepted inputs) as PASS",
     )
     parser.add_argument(
         "--max-nfa-states",
@@ -115,9 +150,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 _VALUE_OPTIONS = frozenset(
-    {"--max-nfa-states", "--max-dfa-states", "--max-product-states", "--max-work-units", "--within"}
+    {
+        "--max-nfa-states",
+        "--max-dfa-states",
+        "--max-product-states",
+        "--max-work-units",
+        "--within",
+        "--from-python",
+    }
 )
-_FLAG_OPTIONS = frozenset({"--json", "--help", "--version", "--printable", "--directions"})
+_FLAG_OPTIONS = frozenset(
+    {
+        "--json",
+        "--help",
+        "--version",
+        "--printable",
+        "--directions",
+        "--allow-narrowing",
+        "--allow-widening",
+    }
+)
 _PRINTABLE_SCOPE_PATTERN = r"[\x20-\x7e]*"
 
 
@@ -145,6 +197,24 @@ def _normalise_argv(argv: list[str]) -> list[str]:
             index += 1
             continue
         if token in _VALUE_OPTIONS:
+            if token == "--from-python":
+                # Two operands ('OLD_PY:FUNC', 'NEW_PY:FUNC'). Stop before a
+                # recognised option or '--' so a missing operand is reported
+                # by argparse as a usage error rather than swallowed.
+                options.append(token)
+                consumed = 0
+                while consumed < 2 and index + 1 + consumed < len(argv):
+                    candidate = argv[index + 1 + consumed]
+                    known_option = candidate in _VALUE_OPTIONS or candidate in _FLAG_OPTIONS
+                    prefixed = candidate.startswith("--from-python=") or any(
+                        candidate.startswith(option + "=") for option in _VALUE_OPTIONS
+                    )
+                    if candidate == "--" or known_option or prefixed:
+                        break
+                    options.append(candidate)
+                    consumed += 1
+                index += 1 + consumed
+                continue
             if token == "--within" and index + 1 < len(argv):
                 # Use the = form so a scope pattern beginning with '-' is
                 # unambiguously a value, not an argparse option.
@@ -256,6 +326,124 @@ def _emit_pattern_error(error: PatternError, side: str, as_json: bool) -> None:
     if error.column is not None:
         where += f" at column {error.column}"
     print(f"{error.code}{where}: {error.message}", file=sys.stderr)
+
+
+def _emit_extraction_error(
+    error: ExtractionError, side: str, spec: str, as_json: bool
+) -> None:
+    if as_json:
+        payload = {
+            "status": error.code,
+            "side": side,
+            "message": error.message,
+            "source": spec,
+        }
+        if error.path is not None:
+            payload["path"] = error.path
+        if error.function is not None:
+            payload["function"] = error.function
+        print(json.dumps(payload, sort_keys=True))
+        return
+    display_side = "pattern 1 (old)" if side == "first" else "pattern 2 (new)"
+    print(
+        f"{error.code} in {display_side} from --from-python {spec!r}: {error.message}",
+        file=sys.stderr,
+    )
+
+
+def _emit_plain_contract(decision) -> None:
+    contract = decision.contract
+    print(f"Decision: {decision.decision}")
+    print(f"Old pattern: {contract.old}")
+    print(f"New pattern: {contract.new}")
+    domain = contract.domain if contract.domain is not None else "(all byte strings)"
+    print(f"Domain pattern: {domain}")
+    print(
+        f"Policy: allow_narrowing={str(contract.allow_narrowing).lower()}, "
+        f"allow_widening={str(contract.allow_widening).lower()}"
+    )
+    directions = decision.directions
+    for label, outcome, allowed in (
+        ("OLD_ONLY", directions.first_only, contract.allow_narrowing),
+        ("NEW_ONLY", directions.second_only, contract.allow_widening),
+    ):
+        if outcome.status == "FOUND":
+            witness = outcome.witness or b""
+            verdict = "allowed" if allowed else "NOT ALLOWED"
+            print(
+                f"{label}: {witness!r} ({len(witness)} "
+                f"byte{'s' if len(witness) != 1 else ''}) {verdict}"
+            )
+        elif outcome.status == "NONE":
+            print(f"{label}: NONE")
+        else:
+            print(f"{label}: UNDECIDED ({outcome.reason})")
+    if decision.violations:
+        print("Violation: " + ", ".join(decision.violations))
+
+
+def _run_contract_mode(patterns: tuple[str, str], domain: str | None, args, limits) -> int:
+    """Evaluate extracted/CLI patterns under an explicit migration policy."""
+
+    from .contracts import ContractError, MigrationContract, decision_json, evaluate_contract
+
+    contract = MigrationContract(
+        name="from-python" if args.from_python is not None else "witness-cli",
+        old=patterns[0],
+        new=patterns[1],
+        domain=domain,
+        allow_narrowing=args.allow_narrowing,
+        allow_widening=args.allow_widening,
+    )
+    try:
+        decision = evaluate_contract(contract, limits)
+    except ContractError as error:
+        if args.json:
+            print(json.dumps({"decision": "INVALID", "error": str(error)}, sort_keys=True))
+        else:
+            print(f"CONTRACT ERROR: {error}", file=sys.stderr)
+        return 2
+    except PatternError as error:
+        if args.json:
+            print(
+                json.dumps(
+                    {"decision": "INVALID", "error": f"{error.code}: {error.message}"},
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"{error.code}: {error.message}", file=sys.stderr)
+        return 2
+    except ResourceLimit as error:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "decision": "UNDECIDED",
+                        "resource": error.resource,
+                        "message": error.message,
+                    },
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"UNDECIDED ({error.resource}): {error.message}")
+        return 3
+    except InternalInvariantError as error:
+        if args.json:
+            print(
+                json.dumps(
+                    {"decision": "INTERNAL_ERROR", "message": error.message}, sort_keys=True
+                )
+            )
+        else:
+            print(f"INTERNAL ERROR: {error.message}", file=sys.stderr)
+        return 4
+    if args.json:
+        print(json.dumps(decision_json(decision), sort_keys=True))
+    else:
+        _emit_plain_contract(decision)
+    return {"PASS": 0, "BLOCKED": 1, "UNDECIDED": 3, "MISMATCH": 5}.get(decision.decision, 4)
 
 
 def _scope_label(kind: str, pattern: str) -> str:
@@ -415,7 +603,22 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else list(argv)
     args = parser.parse_args(_normalise_argv(raw_argv))
     limits = _limits_from_args(args)
-    patterns = (args.first, args.second)
+    extracted = []
+    if args.from_python is not None:
+        if args.first is not None or args.second is not None:
+            parser.error("PATTERN1/PATTERN2 positional patterns cannot be combined with --from-python")
+        for index, spec in enumerate(args.from_python):
+            side = "first" if index == 0 else "second"
+            try:
+                extracted.append(extract_regex(spec))
+            except ExtractionError as error:
+                _emit_extraction_error(error, side, spec, args.json)
+                return 2
+        patterns = (extracted[0].pattern, extracted[1].pattern)
+    else:
+        if args.first is None or args.second is None:
+            parser.error("the following arguments are required: PATTERN1, PATTERN2 (or use --from-python)")
+        patterns = (args.first, args.second)
     scope_kind: str | None = None
     scope_pattern: str | None = None
     if args.printable:
@@ -424,6 +627,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.within is not None:
         scope_kind = "within"
         scope_pattern = args.within
+    if args.allow_narrowing or args.allow_widening:
+        # Policy mode uses the existing contract engine: --within/--printable
+        # is the contract domain and allowed directional differences PASS.
+        return _run_contract_mode(patterns, scope_pattern, args, limits)
     compiled_side: str | None = None
     scoped: ScopedSearch | None = None
     scoped_directions: DirectionalSearch | None = None

@@ -1,6 +1,7 @@
 """Migration contracts: turn exact directional witnesses into a policy decision.
 
 Run with: python -m witness.contracts migration.json [--json] [--emit-test PATH]
+          [--validator-timeout SECONDS]
 """
 
 # Contract evaluation composes the exact engine without hiding its boundaries:
@@ -9,8 +10,9 @@ Run with: python -m witness.contracts migration.json [--json] [--emit-test PATH]
 # - Direction outcomes are independently FOUND, NONE or UNDECIDED. A proven
 #   policy violation (BLOCKED) wins over an unresolved other direction; an
 #   unresolved direction can never become PASS.
-# - Optional validators are run on every FOUND witness. Disagreement, a raise,
-#   a non-bool return or a non-bool truth value yields MISMATCH and exit 5.
+# - Optional validators run in a separate minimal-environment subprocess for
+#   each side, with a hard 2.0s-per-call timeout by default. Disagreement, a
+#   raise/crash/timeout or a non-bool return yields typed MISMATCH and exit 5.
 # - Conformance probes are deterministic, domain-filtered and capped. They use
 #   Witness's byte NFA matcher, not Python re, so hostile input cannot trigger
 #   backtracking. Agreement is sampled evidence, never a proof for all inputs.
@@ -27,10 +29,14 @@ import importlib
 import io
 import itertools
 import json
+import math
 import os
+import queue
 import re
+import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -49,6 +55,9 @@ from .parser import Alternation, CharSet, Concat, Empty, Repeat, parse
 
 class ContractError(ValueError):
     """The contract file is missing, malformed, or not the supported schema."""
+
+
+DEFAULT_VALIDATOR_TIMEOUT = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,17 +197,248 @@ def load_contract(path: str | Path) -> MigrationContract:
     return parse_contract(document)
 
 
-def _load_validator(reference: str):
-    def safe_error(error: BaseException) -> str:
+def _safe_exception_text(error: BaseException) -> str:
+    try:
+        name = type(error).__name__
+    except BaseException:
+        name = "exception"
+    try:
+        message = str(error)
+    except BaseException:
+        message = "<unprintable error>"
+    return f"{name}: {message}"
+
+
+class _ValidatorRunner:
+    """Run one validator reference in a dedicated, minimal-environment process.
+
+    The parent never imports validator code. Requests and replies are JSON
+    lines carried by private pipes, and validator stdout/stderr is discarded.
+    Every request has a hard wall-clock timeout; a timeout or crash kills and
+    discards the worker, and a later call starts a fresh one.
+    """
+
+    def __init__(self, reference: str, timeout: float):
+        self.reference = reference
+        self.timeout = timeout
+        self._process: subprocess.Popen[str] | None = None
+        self._responses: queue.Queue[str | None] | None = None
+        self._reader: threading.Thread | None = None
+
+    @staticmethod
+    def _environment() -> dict[str, str]:
+        # Deliberately not derived from os.environ: no secrets, PATH, PYTHONPATH,
+        # user site configuration or other ambient variables cross the boundary.
+        environment = {
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONUTF8": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        if os.name == "nt":
+            system_root = os.environ.get("SystemRoot")
+            if system_root:
+                environment["SYSTEMROOT"] = system_root
+        temp = tempfile.gettempdir()
+        environment["TEMP"] = temp
+        environment["TMP"] = temp
+        return environment
+
+    def _start(self) -> None:
+        bootstrap = (
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "from witness.contracts import _validator_worker_main; "
+            "_validator_worker_main()"
+        )
+        package_parent = str(Path(__file__).resolve().parents[1])
+        # The child gets the parent's import resolution (including test temp
+        # directories) explicitly, never through inherited environment variables.
+        inherited = [
+            os.getcwd() if entry in ("", ".") else entry for entry in sys.path
+        ]
+        self._process = subprocess.Popen(
+            [sys.executable, "-I", "-B", "-c", bootstrap, package_parent],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=os.getcwd(),
+            env=self._environment(),
+            text=True,
+            encoding="utf-8",
+            errors="strict",
+            bufsize=1,
+        )
+        responses: queue.Queue[str | None] = queue.Queue()
+        self._responses = responses
+        process = self._process
+
+        def read_responses() -> None:
+            try:
+                assert process.stdout is not None
+                for line in process.stdout:
+                    responses.put(line)
+            except (OSError, ValueError):
+                pass
+            finally:
+                responses.put(None)
+
+        self._reader = threading.Thread(
+            target=read_responses, daemon=True, name="witness-validator-reader"
+        )
+        self._reader.start()
+        response, error = self._request({
+            "op": "load",
+            "reference": self.reference,
+            "sys_path": inherited,
+        })
+        if error is not None:
+            self._discard()
+            raise ContractError(
+                f"cannot import validator {self.reference}: {error}"
+            )
+        if response is None or response.get("ok") is not True:
+            detail = "validator load failed"
+            if response is not None and isinstance(response.get("error"), str):
+                detail = response["error"]
+            self._discard()
+            raise ContractError(detail)
+
+    def load(self) -> None:
+        if self._process is None:
+            self._start()
+
+    def _crashed_error(self) -> str:
+        process = self._process
+        code = process.poll() if process is not None else None
+        if process is not None and code is None:
+            try:
+                code = process.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                code = None
+        self._discard()
+        if code is None:
+            return "ValidatorProcessError: validator process crashed"
+        return f"ValidatorProcessError: validator process exited with code {code}"
+
+    def _request(
+        self, payload: dict[str, Any], *, timeout: float | None = None
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        process = self._process
+        responses = self._responses
+        if process is None or process.stdin is None or responses is None:
+            return None, "ValidatorProcessError: validator process is not running"
+        deadline = self.timeout if timeout is None else timeout
         try:
-            name = type(error).__name__
-        except BaseException:
-            name = "exception"
+            process.stdin.write(json.dumps(payload, ensure_ascii=True) + "\n")
+            process.stdin.flush()
+        except (OSError, ValueError):
+            return None, self._crashed_error()
         try:
-            message = str(error)
-        except BaseException:
-            message = "<unprintable error>"
-        return f"{name}: {message}"
+            line = responses.get(timeout=deadline)
+        except queue.Empty:
+            self._discard()
+            return None, f"TimeoutError: validator exceeded {deadline:g}s hard limit"
+        if line is None:
+            return None, self._crashed_error()
+        try:
+            response = json.loads(line)
+        except (ValueError, RecursionError):
+            self._discard()
+            return None, "ValidatorProtocolError: worker wrote a malformed response"
+        if not isinstance(response, dict):
+            self._discard()
+            return None, "ValidatorProtocolError: worker response was not an object"
+        return response, None
+
+    def call(self, witness: bytes) -> tuple[bool | None, str | None]:
+        if self._process is None:
+            try:
+                self._start()
+            except ContractError as error:
+                return None, str(error)
+        response, error = self._request({"op": "call", "witness": witness.hex()})
+        if error is not None:
+            return None, error
+        if response is None:
+            return None, "ValidatorProtocolError: worker returned no response"
+        if response.get("ok") is True:
+            value = response.get("value")
+            if type(value) is not bool:
+                self._discard()
+                return None, f"returned {type(value).__name__}, expected bool"
+            return value, None
+        detail = response.get("error")
+        if not isinstance(detail, str) or not detail:
+            detail = "ValidatorError: validator call failed"
+        return None, detail
+
+    def _discard(self) -> None:
+        process = self._process
+        reader = self._reader
+        self._process = None
+        self._responses = None
+        self._reader = None
+        if process is None:
+            return
+        try:
+            if process.stdin is not None:
+                process.stdin.close()
+        except (OSError, ValueError):
+            pass
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        try:
+            if process.stdout is not None:
+                process.stdout.close()
+        except (OSError, ValueError):
+            pass
+        if reader is not None:
+            reader.join(timeout=1)
+
+    def close(self) -> None:
+        process = self._process
+        reader = self._reader
+        self._process = None
+        self._responses = None
+        self._reader = None
+        if process is None:
+            return
+        try:
+            if process.stdin is not None:
+                process.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
+            process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            if process.poll() is None:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+            try:
+                process.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        except OSError:
+            pass
+        try:
+            if process.stdout is not None:
+                process.stdout.close()
+        except (OSError, ValueError):
+            pass
+        if reader is not None:
+            reader.join(timeout=1)
+
+
+def _worker_load_validator(reference: str) -> tuple[Any | None, str | None]:
+    """Worker-side load; returns (callable, error) without raising."""
 
     sink = io.StringIO()
     module_name, _, attribute = reference.partition(":")
@@ -206,37 +446,34 @@ def _load_validator(reference: str):
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             target = importlib.import_module(module_name)
     except BaseException as error:
-        raise ContractError(f"cannot import validator {reference}: {safe_error(error)}") from None
+        return None, (
+            f"cannot import validator {reference}: {_safe_exception_text(error)}"
+        )
     for part in attribute.split("."):
         if not part:
-            raise ContractError(f"validator {reference} has an empty attribute name")
+            return None, f"validator {reference} has an empty attribute name"
         try:
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
                 target = getattr(target, part)
         except BaseException as error:
-            raise ContractError(
-                f"validator {reference} has no accessible attribute {part!r}: {safe_error(error)}"
-            ) from None
+            return None, (
+                f"validator {reference} has no accessible attribute {part!r}: "
+                f"{_safe_exception_text(error)}"
+            )
     if not callable(target):
-        raise ContractError(f"validator {reference} is not callable")
-    return target
+        return None, f"validator {reference} is not callable"
+    return target, None
 
 
-def _call_validator(function, witness: bytes) -> tuple[bool | None, str | None]:
+def _invoke_loaded_validator(
+    function, witness: bytes
+) -> tuple[bool | None, str | None]:
     sink = io.StringIO()
     try:
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             result = function(witness)
     except BaseException as error:
-        try:
-            name = type(error).__name__
-        except BaseException:
-            name = "exception"
-        try:
-            message = str(error)
-        except BaseException:
-            message = "<unprintable error>"
-        return None, f"{name}: {message}"
+        return None, _safe_exception_text(error)
     if type(result) is not bool:
         try:
             name = type(result).__name__
@@ -244,6 +481,75 @@ def _call_validator(function, witness: bytes) -> tuple[bool | None, str | None]:
             name = "value"
         return None, f"returned {name}, expected bool"
     return result, None
+
+
+def _validator_worker_main() -> None:
+    """Isolated child entry point. Only JSON protocol lines reach real stdout."""
+
+    reader_fd = os.dup(0)
+    writer_fd = os.dup(1)
+    null_in = os.open(os.devnull, os.O_RDONLY)
+    null_out = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null_in, 0)
+    os.dup2(null_out, 1)
+    os.close(null_in)
+    os.close(null_out)
+    protocol_in = os.fdopen(reader_fd, "r", encoding="utf-8", newline="\n")
+    protocol_out = os.fdopen(writer_fd, "w", encoding="utf-8", newline="\n")
+    sys.stdin = open(os.devnull, "r", encoding="utf-8")
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    target = None
+    for line in protocol_in:
+        try:
+            request = json.loads(line)
+        except (ValueError, RecursionError):
+            break
+        if not isinstance(request, dict):
+            break
+        operation = request.get("op")
+        if operation == "load":
+            error = None
+            sys_path = request.get("sys_path")
+            if isinstance(sys_path, list):
+                for entry in reversed(sys_path):
+                    if isinstance(entry, str) and entry not in sys.path:
+                        sys.path.insert(0, entry)
+            reference = request.get("reference")
+            if not isinstance(reference, str) or ":" not in reference:
+                response = {"ok": False, "error": "invalid validator reference"}
+                error = response["error"]
+            else:
+                target, error = _worker_load_validator(reference)
+                response = {"ok": True} if error is None else {"ok": False, "error": error}
+            protocol_out.write(json.dumps(response, ensure_ascii=True) + "\n")
+            protocol_out.flush()
+            if error is not None:
+                break
+        elif operation == "call":
+            if target is None:
+                response = {"ok": False, "error": "validator was not loaded"}
+            else:
+                witness_hex = request.get("witness")
+                witness = None
+                if isinstance(witness_hex, str):
+                    try:
+                        witness = bytes.fromhex(witness_hex)
+                    except ValueError:
+                        witness = None
+                if witness is None:
+                    response = {"ok": False, "error": "invalid witness encoding"}
+                else:
+                    result, error = _invoke_loaded_validator(target, witness)
+                    response = (
+                        {"ok": False, "error": error}
+                        if error is not None
+                        else {"ok": True, "value": result}
+                    )
+            protocol_out.write(json.dumps(response, ensure_ascii=True) + "\n")
+            protocol_out.flush()
+        else:
+            break
 
 
 def _node_samples(node, limit: int = 24) -> list[bytes]:
@@ -436,7 +742,20 @@ def _conformance_probes(
     return probes
 
 
-def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMITS) -> ContractDecision:
+def evaluate_contract(
+    contract: MigrationContract,
+    limits: Limits = DEFAULT_LIMITS,
+    *,
+    validator_timeout: float = DEFAULT_VALIDATOR_TIMEOUT,
+) -> ContractDecision:
+    if (
+        isinstance(validator_timeout, bool)
+        or not isinstance(validator_timeout, (int, float))
+        or not math.isfinite(validator_timeout)
+        or validator_timeout <= 0
+    ):
+        raise ValueError("validator_timeout must be a positive finite number")
+
     def compile_side(side: str, pattern: str):
         try:
             return compile_pattern(pattern, limits)
@@ -464,81 +783,84 @@ def evaluate_contract(contract: MigrationContract, limits: Limits = DEFAULT_LIMI
         decision = "PASS"
 
     execution_checks: list[ValidatorCheck] = []
-    if contract.old_validator is not None and contract.new_validator is not None:
-        old_validator = _load_validator(contract.old_validator)
-        new_validator = _load_validator(contract.new_validator)
-        for direction, outcome in (
-            ("old_only", directions.first_only),
-            ("new_only", directions.second_only),
-        ):
-            if outcome.status != "FOUND":
-                continue
-            witness = outcome.witness or b""
-            old_expected = direction == "old_only"
-            new_expected = direction == "new_only"
-            old_actual, old_error = _call_validator(old_validator, witness)
-            new_actual, new_error = _call_validator(new_validator, witness)
-            errors = [error for error in (old_error, new_error) if error is not None]
-            if errors:
-                status, detail = "ERROR", "; ".join(errors)
-            elif old_actual == old_expected and new_actual == new_expected:
-                status, detail = "VERIFIED", None
-            else:
-                status = "MISMATCH"
-                detail = (
-                    f"expected old={old_expected} new={new_expected}; "
-                    f"actual old={old_actual} new={new_actual}"
-                )
-            execution_checks.append(ValidatorCheck(
-                direction, old_expected, new_expected, old_actual, new_actual, status, detail
-            ))
-    if any(check.status != "VERIFIED" for check in execution_checks):
-        decision = "MISMATCH"
     conformance_probes = 0
     conformance_positive = 0
     conformance_divergences: list[ConformanceDivergence] = []
-    if (
-        contract.old_validator is not None
-        and contract.new_validator is not None
-        and all(check.status == "VERIFIED" for check in execution_checks)
-    ):
-        old_validator = _load_validator(contract.old_validator)
-        new_validator = _load_validator(contract.new_validator)
-        # Use Witness's own byte-NFA membership for every probe. Python's re
-        # engine can backtrack exponentially on patterns such as (a+)+b; the
-        # NFA simulator is linear in probe length and never executes user code.
-        # Each side is compiled once for this conformance phase; membership is a
-        # bitset walk per probe, so 512 probes stay bounded and deterministic.
-        old_declared = compile_pattern(contract.old, limits)
-        new_declared = compile_pattern(contract.new, limits)
-        domain_declared = compile_pattern(contract.domain, limits) if contract.domain is not None else None
-        for probe in _conformance_probes(contract, limits=limits):
-            if domain_declared is not None and not matches(domain_declared, probe):
-                continue
-            conformance_probes += 1
-            old_expected = matches(old_declared, probe)
-            new_expected = matches(new_declared, probe)
-            if old_expected or new_expected:
-                conformance_positive += 1
-            old_actual, old_error = _call_validator(old_validator, probe)
-            new_actual, new_error = _call_validator(new_validator, probe)
-            errors = [error for error in (old_error, new_error) if error is not None]
-            if errors:
-                status, detail = "ERROR", "; ".join(errors)
-            elif old_actual == old_expected and new_actual == new_expected:
-                # Agreement on this probe is evidence, never a completeness proof.
-                continue
-            else:
-                status = "MISMATCH"
-                detail = (
-                    f"declared old={old_expected} new={new_expected}; "
-                    f"actual old={old_actual} new={new_actual}"
-                )
-            conformance_divergences.append(ConformanceDivergence(
-                probe, old_expected, new_expected, old_actual, new_actual, status, detail
-            ))
-            decision = "MISMATCH"
-            break
+    if contract.old_validator is not None and contract.new_validator is not None:
+        timeout = float(validator_timeout)
+        old_runner = _ValidatorRunner(contract.old_validator, timeout)
+        new_runner = _ValidatorRunner(contract.new_validator, timeout)
+        try:
+            old_runner.load()
+            new_runner.load()
+            for direction, outcome in (
+                ("old_only", directions.first_only),
+                ("new_only", directions.second_only),
+            ):
+                if outcome.status != "FOUND":
+                    continue
+                witness = outcome.witness or b""
+                old_expected = direction == "old_only"
+                new_expected = direction == "new_only"
+                old_actual, old_error = old_runner.call(witness)
+                new_actual, new_error = new_runner.call(witness)
+                errors = [error for error in (old_error, new_error) if error is not None]
+                if errors:
+                    status, detail = "ERROR", "; ".join(errors)
+                elif old_actual == old_expected and new_actual == new_expected:
+                    status, detail = "VERIFIED", None
+                else:
+                    status = "MISMATCH"
+                    detail = (
+                        f"expected old={old_expected} new={new_expected}; "
+                        f"actual old={old_actual} new={new_actual}"
+                    )
+                execution_checks.append(ValidatorCheck(
+                    direction, old_expected, new_expected, old_actual, new_actual, status, detail
+                ))
+            if (
+                all(check.status == "VERIFIED" for check in execution_checks)
+            ):
+                # Use Witness's own byte-NFA membership for every probe. Python's re
+                # engine can backtrack exponentially on patterns such as (a+)+b; the
+                # NFA simulator is linear in probe length and never executes user code.
+                # Each side is compiled once for this conformance phase; membership is a
+                # bitset walk per probe, so 512 probes stay bounded and deterministic.
+                old_declared = compile_pattern(contract.old, limits)
+                new_declared = compile_pattern(contract.new, limits)
+                domain_declared = compile_pattern(contract.domain, limits) if contract.domain is not None else None
+                for probe in _conformance_probes(contract, limits=limits):
+                    if domain_declared is not None and not matches(domain_declared, probe):
+                        continue
+                    conformance_probes += 1
+                    old_expected = matches(old_declared, probe)
+                    new_expected = matches(new_declared, probe)
+                    if old_expected or new_expected:
+                        conformance_positive += 1
+                    old_actual, old_error = old_runner.call(probe)
+                    new_actual, new_error = new_runner.call(probe)
+                    errors = [error for error in (old_error, new_error) if error is not None]
+                    if errors:
+                        status, detail = "ERROR", "; ".join(errors)
+                    elif old_actual == old_expected and new_actual == new_expected:
+                        # Agreement on this probe is evidence, never a completeness proof.
+                        continue
+                    else:
+                        status = "MISMATCH"
+                        detail = (
+                            f"declared old={old_expected} new={new_expected}; "
+                            f"actual old={old_actual} new={new_actual}"
+                        )
+                    conformance_divergences.append(ConformanceDivergence(
+                        probe, old_expected, new_expected, old_actual, new_actual, status, detail
+                    ))
+                    decision = "MISMATCH"
+                    break
+        finally:
+            old_runner.close()
+            new_runner.close()
+    if any(check.status != "VERIFIED" for check in execution_checks):
+        decision = "MISMATCH"
     return ContractDecision(
         contract,
         directions,
@@ -748,6 +1070,16 @@ def _positive_int(text: str) -> int:
     return value
 
 
+def _positive_float(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a positive finite number") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("expected a positive finite number")
+    return value
+
+
 def _write_text_atomic(path: str, text: str) -> None:
     target = Path(path)
     fd, temporary = tempfile.mkstemp(
@@ -778,6 +1110,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-dfa-states", type=_positive_int)
     parser.add_argument("--max-product-states", type=_positive_int)
     parser.add_argument("--max-work-units", type=_positive_int)
+    parser.add_argument(
+        "--validator-timeout",
+        type=_positive_float,
+        default=DEFAULT_VALIDATOR_TIMEOUT,
+        metavar="SECONDS",
+        help="hard timeout for each isolated validator call (default: 2.0)",
+    )
     return parser
 
 
@@ -807,7 +1146,9 @@ def main(argv: list[str] | None = None) -> int:
         if value is not None:
             limits = replace(limits, **{field: value})
     try:
-        decision = evaluate_contract(contract, limits)
+        decision = evaluate_contract(
+            contract, limits, validator_timeout=args.validator_timeout
+        )
     except ContractError as error:
         if args.json:
             print(json.dumps({"decision": "INVALID", "error": str(error)}, sort_keys=True))

@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from witness.contracts import (
     ContractError,
+    DEFAULT_VALIDATOR_TIMEOUT,
+    build_parser,
     decision_json,
     evaluate_contract,
     generate_unittest,
@@ -439,6 +443,90 @@ class ContractEvaluationTests(unittest.TestCase):
         self.assertEqual(selective.decision, "MISMATCH")
         self.assertIn(b"C", selective.conformance_divergences[0].probe)
 
+    def _isolated_validator_module(self, source: str) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = temporary.name
+        module_path = Path(directory) / "isolated_validator.py"
+        module_path.write_text(source, encoding="utf-8")
+        sys.path.insert(0, directory)
+        self.addCleanup(lambda: sys.path.remove(directory) if directory in sys.path else None)
+        self.addCleanup(lambda: sys.modules.pop("isolated_validator", None))
+
+    def test_hung_or_crashing_validator_is_typed_error_within_hard_timeout(self):
+        self._isolated_validator_module(
+            "import os\n"
+            "import time\n"
+            "def good(value):\n"
+            "    return value == b'a'\n"
+            "def hang(value):\n"
+            "    time.sleep(60)\n"
+            "    return True\n"
+            "def crash(value):\n"
+            "    os._exit(7)\n"
+        )
+        for broken in ("hang", "crash"):
+            with self.subTest(broken=broken):
+                document = contract_document(allow_narrowing=True, allow_widening=True)
+                document["old"]["pattern"] = "a"
+                document["new"]["pattern"] = "b"
+                del document["domain"]
+                document["old"]["validator"] = "isolated_validator:good"
+                document["new"]["validator"] = f"isolated_validator:{broken}"
+                per_call = 0.5 if broken == "hang" else 2.0
+                started = time.perf_counter()
+                decision = evaluate_contract(
+                    parse_contract(document), validator_timeout=per_call
+                )
+                elapsed = time.perf_counter() - started
+                self.assertEqual(decision.decision, "MISMATCH")
+                self.assertEqual(len(decision.execution_checks), 2)
+                self.assertTrue(
+                    all(check.status == "ERROR" for check in decision.execution_checks)
+                )
+                details = " ".join(
+                    check.detail or "" for check in decision.execution_checks
+                )
+                if broken == "hang":
+                    self.assertIn("TimeoutError", details)
+                    self.assertIn("hard limit", details)
+                else:
+                    self.assertIn("ValidatorProcessError", details)
+                    self.assertIn("exited with code 7", details)
+                self.assertLess(elapsed, 10.0, "hard timeout did not bound wall clock")
+
+    def test_validator_gets_clean_environment_and_isolated_stdio(self):
+        self._isolated_validator_module(
+            "import os\n"
+            "def clean(value):\n"
+            "    if 'WITNESS_TEST_SECRET' in os.environ or 'PYTHONPATH' in os.environ:\n"
+            "        return False\n"
+            "    if 'PATH' in os.environ or 'USERPROFILE' in os.environ:\n"
+            "        return False\n"
+            "    os.write(1, b'{not json at all}\\n')\n"
+            "    print('noisy print from isolated validator')\n"
+            "    return value == b'a'\n"
+        )
+        document = contract_document(allow_narrowing=True, allow_widening=True)
+        document["old"]["pattern"] = "a"
+        document["new"]["pattern"] = "a"
+        del document["domain"]
+        document["old"]["validator"] = "isolated_validator:clean"
+        document["new"]["validator"] = "isolated_validator:clean"
+        previous = os.environ.get("WITNESS_TEST_SECRET")
+        os.environ["WITNESS_TEST_SECRET"] = "must-not-leak-into-worker"
+        try:
+            decision = evaluate_contract(parse_contract(document))
+        finally:
+            if previous is None:
+                os.environ.pop("WITNESS_TEST_SECRET", None)
+            else:
+                os.environ["WITNESS_TEST_SECRET"] = previous
+        self.assertEqual(decision.decision, "PASS")
+        self.assertGreater(decision.conformance_probes, 0)
+        self.assertEqual(decision.conformance_divergences, ())
+        self.assertEqual(DEFAULT_VALIDATOR_TIMEOUT, 2.0)
+
 
 class ContractCliTests(unittest.TestCase):
     def setUp(self):
@@ -623,6 +711,74 @@ class ContractCliTests(unittest.TestCase):
         result = run_contract(str(self.contract_path), "--json")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stdout)["decision"], "INVALID")
+
+    def test_cli_validator_timeout_default_override_and_validation(self):
+        parser = build_parser()
+        self.assertEqual(
+            parser.parse_args([str(self.contract_path)]).validator_timeout, 2.0
+        )
+        self.assertEqual(
+            parser.parse_args([
+                str(self.contract_path), "--validator-timeout", "0.5"
+            ]).validator_timeout,
+            0.5,
+        )
+        for bad in ("0", "-1", "nan", "inf", "not-a-number"):
+            with self.subTest(bad=bad):
+                rejected = run_contract(
+                    str(self.contract_path), "--validator-timeout", bad
+                )
+                self.assertEqual(rejected.returncode, 2)
+                self.assertIn("validator-timeout", rejected.stderr)
+
+        (self.temp / "cli_hang_validator.py").write_text(
+            "import time\n"
+            "def ok(value):\n"
+            "    return value == b'a'\n"
+            "def hang(value):\n"
+            "    time.sleep(60)\n"
+            "    return True\n",
+            encoding="utf-8",
+        )
+        document = contract_document(allow_narrowing=True, allow_widening=True)
+        document["old"]["pattern"] = "a"
+        document["new"]["pattern"] = "b"
+        del document["domain"]
+        document["old"]["validator"] = "cli_hang_validator:ok"
+        document["new"]["validator"] = "cli_hang_validator:hang"
+        self.contract_path.write_text(json.dumps(document), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["PYTHONPATH"] = str(self.temp) + os.pathsep + environment.get(
+            "PYTHONPATH", ""
+        )
+        started = time.perf_counter()
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "witness.contracts", str(self.contract_path),
+                "--json", "--validator-timeout", "0.5",
+            ],
+            cwd=REPO_ROOT,
+            env=environment,
+            text=True,
+            encoding="utf-8",
+            capture_output=True,
+            check=False,
+        )
+        elapsed = time.perf_counter() - started
+        self.assertEqual(result.returncode, 5, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["decision"], "MISMATCH")
+        self.assertTrue(
+            all(check["status"] == "ERROR" for check in payload["execution_checks"])
+        )
+        self.assertTrue(
+            any(
+                "TimeoutError" in check.get("detail", "")
+                for check in payload["execution_checks"]
+            )
+        )
+        self.assertEqual(result.stderr, "")
+        self.assertLess(elapsed, 10.0, "CLI timeout did not bound wall clock")
 
 
 if __name__ == "__main__":
