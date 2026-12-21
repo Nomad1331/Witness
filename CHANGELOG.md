@@ -9,6 +9,17 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.6.4] — 2026-12-21
+
+### Added
+
+- A verified 39-second, 1280×720, 1.45 MB demo (`docs/demo.mp4`) recorded
+  from real CLI captures and the live Pyodide playground, linked in the
+  README hero beside the playground and GitHub Action.
+
+This is a documentation/demo patch only; runtime code and tests are unchanged
+from v1.6.3.
+
 ## [1.6.3] — 2026-12-21
 
 ### Fixed
@@ -254,6 +265,7 @@ mutation results, CI and clean-clone checks), see
 - Membership replay validation, Python-`re` differential oracles,
   randomized/fuzz tests, CLI subprocess contract and guided demo.
 
+[1.6.4]: https://github.com/Nomad1331/witness/releases/tag/v1.6.4
 [1.6.3]: https://github.com/Nomad1331/witness/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Nomad1331/witness/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Nomad1331/witness/releases/tag/v1.6.1

@@ -2,6 +2,8 @@
 
 **A migration safety report for regex validators.**
 
+[▶ Live playground](https://nomad1331.github.io/Witness/playground/) · [Watch the 39-second demo](docs/demo.mp4) · [GitHub Action](action.yml)
+
 Witness compares an old validator regex with a new one and tells you what changed:
 the inputs the new version **newly accepts** (accidental widening), the inputs it
 **newly rejects** (accidental narrowing), or a proof that the two accept exactly
@@ -234,7 +236,7 @@ The composite action runs the same contract gate in a pull request. Add a contra
 to the repository you want to protect, then:
 
 ```yaml
-- uses: Nomad1331/witness@v1.6.3
+- uses: Nomad1331/witness@v1.6.4
   with:
     contract: contracts/username-migration.json
     emit-test: tests/test_username_migration.py
