@@ -154,14 +154,13 @@ used by the test workflow.
   the stated requirement. Missing domain means unrestricted bytes.
 - Generated tests use Python `re` and `unittest`; they are regression aids,
   not a replacement for reviewing the contract's policy or scope.
-- Contracts are JSON; TOML is not parsed in v1.7.0 to preserve the
+- Contracts are JSON; TOML is not parsed in v1.7.1 to preserve the
   zero-dependency Python 3.10 support.
 - This does not automatically find validators in a repository, edit source
   code, or install a GitHub App. CI integration is a plain command/exit-code
   contract that any workflow can call.
-- Validator modules are imported and called **in-process and unsandboxed**,
-  with no wall-clock timeout or memory isolation. Their stdout/stderr is
-  captured during calls/imports, and exceptions (including `SystemExit`) are
-  mapped to typed errors, but a malicious/hanging validator can still hang or
-  crash the process (e.g. `os._exit`, infinite loop, native crash). Only use
-  validators you trust.
+- Validators run in dedicated subprocess workers (`-I -B`) with a clean minimal
+  environment, captured output and a default **2.0s hard timeout**
+  (`--validator-timeout`); hangs and crashes become typed MISMATCH/ERROR.
+  This is process isolation, not a VM/container sandbox: validators still run
+  under your OS account and can read files you can read. Only run trusted code.

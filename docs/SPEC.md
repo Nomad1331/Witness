@@ -138,7 +138,8 @@ Inside `[...]`:
 
 Lookaround, named or atomic groups, conditional groups, inline flags,
 comments `(?#...)`, backreferences, POSIX classes, Unicode properties, word
-boundaries `\b`/`\B`, non-outer anchors, lazy/possessive quantifiers, octal
+boundaries `\b`/`\B`, non-outer anchors, inline flags other than ASCII
+`i`/`s` forms, lazy/possessive quantifiers, octal
 escapes, raw non-ASCII bytes, and raw control characters are rejected as
 `UNSUPPORTED` or `INVALID` as appropriate. `(?:...)` is supported as a plain
 grouping form.

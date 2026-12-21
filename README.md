@@ -238,7 +238,7 @@ The composite action runs the same contract gate in a pull request. Add a contra
 to the repository you want to protect, then:
 
 ```yaml
-- uses: Nomad1331/witness@v1.7.0
+- uses: Nomad1331/witness@v1.7.1
   with:
     contract: contracts/username-migration.json
     emit-test: tests/test_username_migration.py
@@ -348,9 +348,10 @@ The fragment is deliberately closed. Normative contract: [`docs/SPEC.md`](docs/S
 - **Matching:** full-match only. A single outer `^`/`\A` at the start or `$`/`\Z` at the end is accepted as a zero-width anchor; any other anchor position is rejected. `\^`/`\$` match literal bytes.
 - **Atoms:** printable literals, `.` (matches every byte including newline), character classes with ranges/negation/escapes, groups `(...)` and `(?:...)`.
 - **Byte-class shorthands:** `\d`/`\D` = `[0-9]` and its complement, `\w`/`\W` = `[A-Za-z0-9_]` and its complement, `\s`/`\S` = `[ \t\n\r\f\v]` and its complement. They follow Python bytes-regex ASCII semantics and work outside or inside classes (inside a class they contribute a byte set, not a range endpoint; a raw trailing `-` still needs escaping).
+- **Inline flags:** ASCII `(?i)` case-folding (`A-Z` <-> `a-z` only), `(?s)` scoped dot control, `(?i:...)`, `(?is:...)`, nested/negated forms; other flags are typed `UNSUPPORTED`.
 - **Operators:** concatenation, `|`, `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`.
 - **Escapes:** `\n \r \t \f \v`, `\xHH`, and `\` before ASCII punctuation.
-- **Rejected, never silently reinterpreted:** non-outer anchors, word boundaries `\b`/`\B`, backreferences, lookaround, named/atomic groups, inline flags, Unicode properties, octal escapes, lazy/possessive quantifiers, raw non-ASCII pattern characters.
+- **Rejected, never silently reinterpreted:** non-outer anchors, word boundaries `\b`/`\B`, backreferences, lookaround, named/atomic groups, unsupported flags (ASCII inline `(?i)`/`(?s)` and scoped forms are supported), Unicode properties, octal escapes, lazy/possessive quantifiers, raw non-ASCII pattern characters.
 
 For every accepted pattern and input, target semantics are Python bytes
 `re.fullmatch(pattern, data, re.DOTALL)`. Differential tests check agreement.
@@ -488,12 +489,12 @@ Claims and evidence: [`docs/CLAIMS.md`](docs/CLAIMS.md) and
 
 ## Limits and non-claims
 
-- **Closed fragment only.** Not a Python/PCRE-compatible engine; full-match only. It accepts outer anchors and ASCII byte-class shorthands, but not word boundaries, lookaround, backreferences, flags or Unicode-syntax classes. Unsupported syntax is rejected rather than guessed.
+- **Closed fragment only.** Not a Python/PCRE-compatible engine; full-match only. It accepts outer anchors, ASCII byte-class shorthands, `(?i)` ASCII case folding and `(?s)` scoped dot control, but not word boundaries, lookaround, backreferences, other flags or Unicode-syntax classes. Unsupported syntax is rejected rather than guessed.
 - **`UNDECIDED` is normal.** Hard regular instances can exceed default caps. Raising caps can cost much more time/memory; the tool still stops at the new cap. No cap exhaustion becomes `EQUIVALENT`.
 - **No mechanised proof.** `EQUIVALENT` is proven by exhaustive reachable-product search under the implementation and declared budgets, supported by independent oracles, replay and mutation tests — not Coq/Lean verification.
 - **Scopes are supplied, not discovered.** `--within` is only as accurate as the scope regex; Witness does not infer a form's or API's actual constraints.
 - **Validator conformance is sampled.** Adapters execute on every found witness and up to 512 domain-filtered probes. A clean sample is **not a proof** and can miss selective drift in sparse/large domains; formal `EQUIVALENT` concerns the declared regex fragment. Generated tests cover concrete `FOUND` witnesses, not conformance probes.
-- **Validators are trusted code.** Adapters are imported and called **in-process, unsandboxed and without a wall-clock timeout or memory isolation**. Exceptions are mapped to typed errors and output is captured, but a malicious/hanging validator can still hang or crash the process. Only use validators you trust. The regex engine itself is deterministic and wall-clock-free.
+- **Validators are isolated but not a VM sandbox.** Adapters run in dedicated subprocess workers with `-I -B`, a clean minimal environment, captured output and a **2.0s hard timeout** (`--validator-timeout`); hangs/crashes become typed MISMATCH/ERROR. They still run on your machine under your OS account and may read files you can read, so only use validators you trust. The regex engine itself is deterministic and wall-clock-free.
 - **MISMATCH means the description and implementation disagree** on a concrete witness/probe; it is not a claim about all possible inputs beyond what was executed.
 - **Diagnostic, not a security guarantee.** Passing Witness does not make a codebase secure.
 - **External evidence is one pinned case**, not production adoption or user research; the range-boundary case study is explicitly illustrative.

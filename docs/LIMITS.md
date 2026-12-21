@@ -25,7 +25,7 @@ Rejected, never silently redefined:
 - word boundaries `\b`, `\B`;
 - backreferences and octal escapes;
 - lookahead, lookbehind, atomic groups, conditionals, named groups;
-- inline flags and free-spacing/comments;
+- inline flags other than ASCII `(?i)`/`(?s)` scoped forms, and free-spacing/comments;
 - Unicode properties/classes and raw non-ASCII pattern characters;
 - lazy (`*?`) and possessive (`*+`) quantifiers, stacked quantifiers;
 - POSIX bracket forms, intersection, nested classes.
@@ -96,7 +96,7 @@ and implementation, that proves the two patterns denote the same language.
 It is **not**:
 
 - a claim about PCRE/Python syntax outside the fragment;
-- a claim about substring/search semantics, flags, captures, or replacement
+- a claim about substring/search semantics, unsupported flags, captures, or replacement
   behaviour;
 - a security review or proof that a validation regex is fit for its domain;
 - a machine-checked formal proof in Coq/Lean. It is a tested implementation

@@ -9,6 +9,14 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.7.1] — 2026-12-21
+
+### Fixed
+
+- Documentation synced to shipped v1.7.0 behaviour: inline `(?i)`/`(?s)` flags,
+  `--from-python`, subprocess-isolated validators with a 2.0s hard timeout, and
+  the honest recorded mutation baseline. Documentation/version patch only.
+
 ## [1.7.0] — 2026-12-21
 
 ### Added
