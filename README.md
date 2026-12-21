@@ -234,7 +234,7 @@ The composite action runs the same contract gate in a pull request. Add a contra
 to the repository you want to protect, then:
 
 ```yaml
-- uses: Nomad1331/witness@v1.6.2
+- uses: Nomad1331/witness@v1.6.3
   with:
     contract: contracts/username-migration.json
     emit-test: tests/test_username_migration.py

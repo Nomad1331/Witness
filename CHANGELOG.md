@@ -9,6 +9,15 @@ mutation results, CI and clean-clone checks), see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
 [`docs/CLAIMS.md`](docs/CLAIMS.md).
 
+## [1.6.3] — 2026-12-21
+
+### Fixed
+
+- Normative grammar now derives outer anchors explicitly (`regex := outer_start?
+  alternation outer_end?`), removing the last grammar/prose mismatch.
+- Claims ledger now points to sections that actually exist in README.
+- No runtime or test behaviour changed; this is a documentation patch only.
+
 ## [1.6.2] — 2026-12-21
 
 ### Added
@@ -245,6 +254,7 @@ mutation results, CI and clean-clone checks), see
 - Membership replay validation, Python-`re` differential oracles,
   randomized/fuzz tests, CLI subprocess contract and guided demo.
 
+[1.6.3]: https://github.com/Nomad1331/witness/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Nomad1331/witness/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Nomad1331/witness/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Nomad1331/witness/releases/tag/v1.6.0
